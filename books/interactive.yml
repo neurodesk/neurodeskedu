@@ -32,7 +32,14 @@ pages:
     host: mne
     python: /opt/miniconda-latest/envs/mne-1.13.2/bin/python
   tutorials/phase_processing/unwrapping.ipynb: {}
-  tutorials/phase_processing/swi.ipynb: {}
+  tutorials/phase_processing/swi.ipynb:
+    static:
+      - match: julia clearswi.jl
+        reason: >-
+          Julia compiles CLEAR-SWI the first time it runs, which did not finish within 30 minutes
+          on the browser's emulated CPU. Run this step in Neurodesk on a computer or in the cloud.
+      - match: swi-demo/swi.nii
+        reason: It shows swi.nii, which the CLEAR-SWI step above makes outside the browser.
   tutorials/about_neurodesk/accessing_neurodesk_tools.ipynb:
     static:
       - match: freesurfer/7.4.1
@@ -46,8 +53,8 @@ pages:
   examples/workflows/Magic_commands.ipynb:
     static:
       - match: mamba install
-        reason: R and rpy2 cannot be installed in the browser.
+        reason: R and rpy2 cannot be installed in the browser. The output below was recorded on Neurodesk.
       - match: "%load_ext rpy2"
-        reason: R cells need rpy2 and R packages from CRAN, which the browser cannot install.
+        reason: R cells need rpy2 and R packages from CRAN, which the browser cannot install. The output below was recorded on Neurodesk.
       - match: "%%R"
-        reason: R cells need rpy2 and R packages from CRAN, which the browser cannot install.
+        reason: R cells need rpy2 and R packages from CRAN, which the browser cannot install. The output below was recorded on Neurodesk.
