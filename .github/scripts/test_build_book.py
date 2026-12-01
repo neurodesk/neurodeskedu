@@ -229,7 +229,8 @@ class BookBuildTests(unittest.TestCase):
         digest = hashlib.sha256(b"raise RuntimeError('must not execute')").hexdigest()
         self.assertEqual(runtime_pages[self.source.as_posix()], {
             "host": "mne", "data": {"maxFileMB": 1},
-            "static": [{"sha256": digest, "reason": "Needs a tool without an arm64 build."}]})
+            "static": [{"sha256": digest, "reason": "Needs a tool without an arm64 build.",
+                        "outputs": self.notebook["cells"][1]["outputs"]}]})
         # Other pages keep their kernels and get no note.
         pages, toc = discover(self.book)
         self.assertEqual(prepare(self.book, self.root / "plain", pages, toc, self.settings, {}), {})

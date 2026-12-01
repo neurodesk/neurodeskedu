@@ -205,8 +205,9 @@ def interactive_page(notebook: dict, page: dict) -> dict:
                    and rule["match"] in "".join(cell["source"])]
         if not matched:
             raise ValueError(f"{INTERACTIVE}: no code cell matches {rule['match']!r}")
+        # The runtime shows the saved outputs again when the reader runs the cell.
         static += [{"sha256": hashlib.sha256("".join(cell["source"]).strip().encode()).hexdigest(),
-                    "reason": rule["reason"]} for cell in matched]
+                    "reason": rule["reason"], "outputs": merge_streams(cell.get("outputs", []))} for cell in matched]
     if static:
         settings["static"] = static
     return settings
