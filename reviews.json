@@ -1,11 +1,16 @@
 {
   "version": 2,
-  "generated_at": "2026-12-01T12:01:55+00:00",
+  "generated_at": "2026-12-01T18:01:34+00:00",
   "source": {
     "type": "github-issues",
     "repo": "neurodesk/neurodeskedu-reviews"
   },
   "reviews": {
+    "23bf1548-d765-4947-b211-211e1c538714": {
+      "state": "queued",
+      "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/62",
+      "source_path": "examples/workflows/protoqc.ipynb"
+    },
     "378baf4c-c107-47b9-a8bf-cc286d89d91e": {
       "state": "in-progress",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/33",
