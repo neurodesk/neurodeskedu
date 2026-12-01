@@ -213,6 +213,57 @@ class BookBuildTests(unittest.TestCase):
         self.assertIn("{admonition} Unreviewed", text)
         self.assertEqual(text.count("/hub/user-redirect/git-pull?"), 5)
 
+    def test_interactive_pages_use_the_browser_kernel_and_list_static_cells(self):
+        (self.book / "interactive.yml").write_text(yaml.safe_dump({"pages": {self.source.as_posix(): {
+            "host": "mne", "data": {"maxFileMB": 1},
+            "static": [{"match": "must not execute", "reason": "Needs a tool without an arm64 build."}]}}}))
+        stage = self.root / "stage"
+        pages, toc = discover(self.book)
+        runtime_pages = prepare(self.book, stage, pages, toc, self.settings, {}, build_book.load_interactive(self.book))
+        config = yaml.safe_load((stage / "myst.yml").read_text())
+        self.assertEqual(config["project"]["jupyter"], {"lite": True})
+        self.assertFalse((stage / "interactive.yml").exists())
+        after = json.loads((stage / self.source).read_text())
+        self.assertEqual(after["metadata"], self.notebook["metadata"])
+        self.assertIn(":class: nd-interactive", "".join(after["cells"][0]["source"]))
+        digest = hashlib.sha256(b"raise RuntimeError('must not execute')").hexdigest()
+        self.assertEqual(runtime_pages[self.source.as_posix()], {
+            "host": "mne", "data": {"maxFileMB": 1},
+            "static": [{"sha256": digest, "reason": "Needs a tool without an arm64 build."}]})
+        # Other pages keep their kernels and get no note.
+        pages, toc = discover(self.book)
+        self.assertEqual(prepare(self.book, self.root / "plain", pages, toc, self.settings, {}), {})
+        self.assertNotIn("nd-interactive", "".join(json.loads((self.root / "plain" / self.source).read_text())["cells"][0]["source"]))
+        self.assertIn(".myst-jp-nb-toolbar-power-btn", Path("books/_static/review-badge.css").read_text())
+
+    def test_interactive_settings_must_name_existing_pages_and_matching_cells(self):
+        (self.book / "interactive.yml").write_text("pages:\n  examples/missing.ipynb: {}\n")
+        with self.assertRaisesRegex(ValueError, "does not exist"):
+            build_book.load_interactive(self.book)
+        (self.book / "interactive.yml").write_text(yaml.safe_dump({"pages": {self.source.as_posix(): {
+            "static": [{"match": "no such code", "reason": "x"}]}}}))
+        pages, toc = discover(self.book)
+        with self.assertRaisesRegex(ValueError, "no code cell matches"):
+            prepare(self.book, self.root / "stage", pages, toc, self.settings, {}, build_book.load_interactive(self.book))
+
+    def test_browser_runtime_replaces_thebe_lite_for_interactive_pages(self):
+        built = self.root / "html"
+        bundle = built / "_static/neurodesk"
+        bundle.mkdir(parents=True)
+        for name in ("thebe-lite.min.js", "neurodesk-sw.js", "edu.js"):
+            (bundle / name).write_text(f"// {name}")
+        (built / "thebe-lite.min.js").write_text("// pyodide")
+        (built / "284.thebe-lite.min.js").write_text("// pyodide chunk")
+        build_book.install_runtime(built, {self.source.as_posix(): "examples/topic/test-one/"},
+                                   {self.source.as_posix(): {"host": "neurodesktop-lite"}})
+        self.assertEqual((built / "thebe-lite.min.js").read_text(), "// thebe-lite.min.js")
+        self.assertTrue((built / "neurodesk-sw.js").exists())
+        self.assertFalse((built / "284.thebe-lite.min.js").exists())
+        self.assertEqual(json.loads((bundle / "pages.json").read_text()),
+                         {"pages": {"examples/topic/test-one/": {"host": "neurodesktop-lite"}}})
+        build_book.install_runtime(built, {}, {})
+        self.assertFalse(bundle.exists())
+
     def test_stream_outputs_are_merged_per_stream_like_jupyter_book_1(self):
         stream = lambda name, text: {"output_type": "stream", "name": name, "text": text}
         result = {"output_type": "execute_result", "execution_count": 4, "metadata": {}, "data": {"text/plain": "1"}}

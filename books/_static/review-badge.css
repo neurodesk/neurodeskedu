@@ -194,3 +194,13 @@ article.article :not(pre) > code {
 .dark article.article :not(pre) > code {
   color: #b7d886;
 }
+
+/* Thebe's power button starts the in-browser Neurodesk runtime (interactive.yml).
+   MyST enables it for the whole site, so only pages with the interactive note show it. */
+.myst-jp-nb-toolbar-power-btn {
+  display: none !important;
+}
+
+body:has(.nd-interactive) .myst-jp-nb-toolbar-power-btn {
+  display: flex !important;
+}

@@ -175,6 +175,43 @@ def embed_widgets(notebook: dict, stage: Path, source: Path, base_url: str) -> N
     del notebook["metadata"]["widgets"]
 
 
+# Pages whose code cells run in the reader's browser (interactive.yml). The runtime in
+# _static/neurodesk boots Linux in WebAssembly and runs the cells in Neurodesk containers
+# from CVMFS; MyST's Thebe loads it as its in-browser ("lite") kernel.
+INTERACTIVE = "interactive.yml"
+RUNTIME = Path("_static/neurodesk")
+
+
+def load_interactive(book: Path) -> dict:
+    path = book / INTERACTIVE
+    pages = (yaml.safe_load(path.read_text()) or {}).get("pages", {}) if path.exists() else {}
+    for source, page in pages.items():
+        if not (book / source).is_file():
+            raise ValueError(f"{INTERACTIVE} lists a page that does not exist: {source}")
+        if page is not None and not isinstance(page, dict):
+            raise ValueError(f"{INTERACTIVE}: settings for {source} must be a mapping")
+    return {source: page or {} for source, page in pages.items()}
+
+
+def interactive_page(notebook: dict, page: dict) -> dict:
+    """The runtime's settings for one page: its container, data and the cells that stay static."""
+    settings = {"host": page.get("host", "neurodesktop-lite")}
+    for key in ("python", "data"):
+        if key in page:
+            settings[key] = page[key]
+    static = []
+    for rule in page.get("static", []):
+        matched = [cell for cell in notebook["cells"] if cell["cell_type"] == "code"
+                   and rule["match"] in "".join(cell["source"])]
+        if not matched:
+            raise ValueError(f"{INTERACTIVE}: no code cell matches {rule['match']!r}")
+        static += [{"sha256": hashlib.sha256("".join(cell["source"]).strip().encode()).hexdigest(),
+                    "reason": rule["reason"]} for cell in matched]
+    if static:
+        settings["static"] = static
+    return settings
+
+
 def require_oxipng() -> None:
     if shutil.which("oxipng") is None:
         raise FileNotFoundError("oxipng is required; run python .github/scripts/install_oxipng.py")
@@ -220,7 +257,18 @@ def merge_streams(outputs: list[dict]) -> list[dict]:
     return merged
 
 
-def controls(source: Path, review_id: str | None, reviews: dict, settings: dict) -> str:
+INTERACTIVE_NOTE = (
+    ":::{admonition} Run this page in your browser\n"
+    ":class: nd-interactive\n\n"
+    "The code cells on this page can run here, in Neurodesk containers loaded into your browser. "
+    "Click the power button at the top of the page, then run the cells in order. "
+    "Starting takes a minute or two, and tools run slower than on a computer. "
+    "Needs a recent Chrome or Edge.\n"
+    ":::"
+)
+
+
+def controls(source: Path, review_id: str | None, reviews: dict, settings: dict, interactive: bool = False) -> str:
     blocks = []
     if review_id:
         entry = reviews.get(review_id, {})
@@ -248,6 +296,8 @@ def controls(source: Path, review_id: str | None, reviews: dict, settings: dict)
         links = ["- " + link(hub["text"], hub["url"].rstrip("/") + "/hub/user-redirect/git-pull?" + query)
                  for hub in settings["hubs"]]
         blocks.append(":::{dropdown} Run this notebook\n:class: nd-launch\n\n" + "\n".join(links) + "\n:::")
+    if interactive:
+        blocks.append(INTERACTIVE_NOTE)
     return "\n\n".join(blocks)
 
 
@@ -272,11 +322,20 @@ def streamline_header(text: str, authors: bool, date: bool) -> str:
     return "".join(lines)
 
 
-def prepare(book: Path, stage: Path, pages: list[Path], toc: list[dict], settings: dict, dois: dict) -> None:
+def prepare(book: Path, stage: Path, pages: list[Path], toc: list[dict], settings: dict, dois: dict,
+            interactive: dict | None = None) -> dict:
+    """Stages the book for MyST and returns the runtime settings of the interactive pages."""
+    interactive = interactive or {}
+    runtime_pages = {}
     shutil.copytree(book, stage, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns("_build", ".ipynb_checkpoints", "_ext"))
+                    ignore=shutil.ignore_patterns("_build", ".ipynb_checkpoints", "_ext", INTERACTIVE))
     config = yaml.safe_load((book / "myst.yml").read_text())
     config["project"]["toc"] = toc
+    if interactive:
+        # Thebe's "lite" kernel is the Neurodesk runtime (thebe-lite.min.js is replaced in finish).
+        # MyST only takes this setting for the whole project; review-badge.css shows its
+        # power button on the pages that carry the nd-interactive note.
+        config["project"]["jupyter"] = {"lite": True}
     (stage / "myst.yml").write_text(yaml.safe_dump(config, sort_keys=False))
     registry = book / "_static/reviews.json"
     reviews = json.loads(registry.read_text()).get("reviews", {}) if registry.exists() else {}
@@ -310,6 +369,10 @@ def prepare(book: Path, stage: Path, pages: list[Path], toc: list[dict], setting
                         cell["source"] = content.splitlines(keepends=True)
                     break
         meta["execute"] = {"skip": True}
+        if source.as_posix() in interactive:
+            if notebook is None:
+                raise ValueError(f"{INTERACTIVE}: only notebooks can be interactive: {source}")
+            runtime_pages[source.as_posix()] = interactive_page(notebook, interactive[source.as_posix()])
         review_id = meta.get("nd_review_id") or (notebook or {}).get("metadata", {}).get("nd_review_id")
         authors = extract_authors_from_content(str(book / source))
         if authors and not meta.get("authors"):
@@ -340,7 +403,7 @@ def prepare(book: Path, stage: Path, pages: list[Path], toc: list[dict], setting
             "title": "Download source notebook" if notebook is not None else "Download source",
             "filename": source.name, "static": False,
         }]
-        extra = controls(source, review_id, reviews, settings)
+        extra = controls(source, review_id, reviews, settings, source.as_posix() in interactive)
         body = adapt_markdown(body, headings)
         heading = re.match(r"(\s*# [^\n]+(?:\n|\Z))(.*)", body, re.S)
         if heading:
@@ -367,6 +430,7 @@ def prepare(book: Path, stage: Path, pages: list[Path], toc: list[dict], setting
             path.write_text(json.dumps(notebook, ensure_ascii=False, indent=1) + "\n")
         else:
             path.write_text(text)
+    return runtime_pages
 
 
 def preserve_screenshot_pngs(built: Path) -> int:
@@ -471,7 +535,25 @@ def externalize_shared_images(built: Path) -> int:
     return len(set(replacements.values()))
 
 
-def finish(stage: Path, raw: Path, output: Path, pages: list[Path], settings: dict) -> None:
+def install_runtime(built: Path, routes: dict, runtime_pages: dict) -> None:
+    """Puts the browser runtime where MyST's Thebe looks for its lite kernel, for the interactive pages."""
+    bundle = built / RUNTIME
+    if not runtime_pages:
+        shutil.rmtree(bundle, ignore_errors=True)
+        return
+    for name in ("thebe-lite.min.js", "neurodesk-sw.js"):
+        if not (bundle / name).is_file():
+            raise FileNotFoundError(f"The browser runtime is missing {RUNTIME / name}")
+        shutil.copyfile(bundle / name, built / name)
+    # MyST's own thebe-lite chunks (Pyodide) are not used by the replacement.
+    for chunk in built.glob("*.thebe-lite.min.js*"):
+        chunk.unlink()
+    (bundle / "pages.json").write_text(json.dumps(
+        {"pages": {routes[source]: page for source, page in runtime_pages.items()}}, indent=1) + "\n")
+
+
+def finish(stage: Path, raw: Path, output: Path, pages: list[Path], settings: dict,
+           runtime_pages: dict | None = None) -> None:
     require_oxipng()
     built = stage / "_build/html"
     routes = {}
@@ -493,6 +575,8 @@ def finish(stage: Path, raw: Path, output: Path, pages: list[Path], settings: di
              " + location.search + location.hash);</script>")
     launch = "".join(f'<script src="{html.escape(base, quote=True)}_static/{name}" defer></script>'
                      for name in ("launch-menu.js", "home-button.js"))
+    runtime_pages = runtime_pages or {}
+    interactive_script = f'<script src="{html.escape(base, quote=True)}{RUNTIME.as_posix()}/page.js" defer></script>'
     for source in pages:
         page = built / routes[source.as_posix()] / "index.html"
         text = page.read_text()
@@ -501,7 +585,8 @@ def finish(stage: Path, raw: Path, output: Path, pages: list[Path], settings: di
         if authors:
             names = html.escape(", ".join(authors), quote=True)
             tags += [f'<meta name="author" content="{names}">', f'<meta property="article:author" content="{names}">']
-        text = re.sub(r"<head[^>]*>", lambda head: head[0] + guard + launch, text, count=1)
+        extra = interactive_script if source.as_posix() in runtime_pages else ""
+        text = re.sub(r"<head[^>]*>", lambda head: head[0] + guard + launch + extra, text, count=1)
         # Keep stylesheet URLs identical to MyST's serialized client data. Rewriting
         # only the HTML head causes React hydration errors on every fresh page load.
         page.write_text(text.replace("</head>", "".join(tags) + "</head>", 1))
@@ -529,6 +614,7 @@ def finish(stage: Path, raw: Path, output: Path, pages: list[Path], settings: di
     # MyST also exports every notebook to build/; the Downloads menu serves the raw source from _sources.
     for export in (built / "build").glob("*.ipynb"):
         export.unlink()
+    install_runtime(built, routes, runtime_pages)
     shared_images = externalize_shared_images(built)
     if shared_images:
         print(f"Linked {shared_images} shared screenshots directly to neurodesk/media")
@@ -568,10 +654,11 @@ def main() -> None:
         settings["base_url"] = args.base_url.rstrip("/")
     pages, toc = discover(book)
     dois = json.loads(args.doi_mapping.read_text()) if args.doi_mapping.exists() else {}
-    prepare(book, stage, pages, toc, settings, dois)
+    interactive = load_interactive(book)
+    runtime_pages = prepare(book, stage, pages, toc, settings, dois, interactive)
     subprocess.run(["jupyter-book", "build", "--html", "--ci"], cwd=stage,
                    env={**os.environ, "BASE_URL": settings["base_url"]}, check=True)
-    finish(stage, raw, book / "_build/html", pages, settings)
+    finish(stage, raw, book / "_build/html", pages, settings, runtime_pages)
 
 
 if __name__ == "__main__":
