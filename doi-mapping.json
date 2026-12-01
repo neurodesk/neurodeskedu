@@ -937,5 +937,17 @@
       "Mich\u00e8le Masson-Trottier"
     ],
     "updated_at": "2026-10-21T21:15:37Z"
+  },
+  "books/examples/workflows/protoqc.ipynb": {
+    "doi_url": "https://doi.org/10.5281/zenodo.24722885",
+    "website_url": "https://neurodesk.org/edu/examples/workflows/protoqc.html",
+    "concept_recid": "24722885",
+    "record_id": "24722886",
+    "content_type": "notebook",
+    "checksum": "fc7db59642f80199bcdd4e0597b71653",
+    "authors": [
+      "Steffen Bollmann"
+    ],
+    "updated_at": "2026-12-01T15:32:28Z"
   }
 }
