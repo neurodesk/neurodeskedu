@@ -14,6 +14,8 @@ __pycache__/
 books/**/*.nii.gz
 books/**/*.nii
 books/**/ds004884/
+books/**/histo2mri_data/
+books/**/histo2mri_output/
 
 # Agent config
 .agent/
