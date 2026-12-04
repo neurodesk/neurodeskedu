@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 import yaml
 
-from build_book import discover, merge_streams
+from build_book import SHARED_SCREENSHOT_PATTERN, TURBO_STREAM_ENQUEUE, discover, merge_streams
 
 
 class PageLinks(HTMLParser):
@@ -51,11 +51,15 @@ class PageFormatting(HTMLParser):
             self.h1_count += tag == "h1"
         if tag == "p":
             self.paragraph = {"screenshot": False, "text": ""}
-        if tag == "img" and self.paragraph is not None:
-            origin = attrs.get("data-canonical-url", attrs.get("src", ""))
-            self.paragraph["screenshot"] |= (
-                "/screenshots/neurodesk/" in origin or "/static/tutorials/" in origin
-            )
+        if tag == "img":
+            canonical = attrs.get("data-canonical-url", "")
+            if SHARED_SCREENSHOT_PATTERN.match(canonical) and attrs.get("src") != canonical:
+                self.problems.append(f"Shared screenshot was not externalized: {canonical}")
+            if self.paragraph is not None:
+                origin = canonical or attrs.get("src", "")
+                self.paragraph["screenshot"] |= (
+                    "/screenshots/neurodesk/" in origin or "/static/tutorials/" in origin
+                )
 
     def handle_data(self, text):
         if self.heading is not None:
@@ -76,6 +80,56 @@ class PageFormatting(HTMLParser):
             self.article = False
 
 
+def _check_image_node(node: dict, context: str) -> None:
+    if node.get("type") != "image":
+        return
+    origin = node.get("urlSource", "")
+    if not isinstance(origin, str):
+        return
+    if SHARED_SCREENSHOT_PATTERN.match(origin):
+        assert node.get("url") == origin, f"{context}: shared screenshot was not externalized ({origin})"
+        assert not node.get("urlOptimized"), f"{context}: shared screenshot kept urlOptimized ({origin})"
+    elif origin.startswith("/static/tutorials/") and origin.endswith(".png"):
+        assert not node.get("urlOptimized"), f"{context}: tutorial PNG kept urlOptimized ({origin})"
+
+
+def verify_json_images(value, context: str) -> None:
+    if isinstance(value, dict):
+        _check_image_node(value, context)
+        for child in value.values():
+            verify_json_images(child, context)
+    elif isinstance(value, list):
+        for child in value:
+            verify_json_images(child, context)
+
+
+def verify_hydration_images(html: str, context: str) -> None:
+    """Verify React Router 8 turbo-stream hydration data matches the rewritten image policy."""
+    matches = list(TURBO_STREAM_ENQUEUE.finditer(html))
+    if not matches:
+        return
+    payload = "".join(json.loads(match[2]) for match in matches)
+    for line in payload.split("\n"):
+        if not line.startswith("["):
+            continue
+        arr = json.loads(line)
+        if not isinstance(arr, list):
+            continue
+        key_for = {f"_{i}": item for i, item in enumerate(arr)
+                   if isinstance(item, str) and item in {"type", "url", "urlSource", "urlOptimized"}}
+        if not key_for:
+            continue
+        for item in arr:
+            if not isinstance(item, dict):
+                continue
+            node = {}
+            for key, val in item.items():
+                name = key_for.get(key)
+                if name and isinstance(val, int) and not isinstance(val, bool) and 0 <= val < len(arr):
+                    node[name] = arr[val]
+            _check_image_node(node, context)
+
+
 def verify(book: Path, raw: Path) -> None:
     pages, _ = discover(book)
     output = book / "_build/html"
@@ -83,12 +137,23 @@ def verify(book: Path, raw: Path) -> None:
     settings = yaml.safe_load((book / "publishing.yml").read_text())
     assert set(routes) == {p.as_posix() for p in pages}, "Exported page inventory differs from the sources"
     assert len(set(routes.values())) == len(pages), "Page routes collide"
+    for path in output.rglob("*"):
+        rel = path.relative_to(output)
+        if rel.parts[0] in {"_sources", "_static"}:
+            continue
+        if path.is_dir() and path.name == "_static" and len(rel.parts) > 1:
+            raise AssertionError(f"Duplicate static directory exported at {rel}")
+        if path.is_file() and path.suffix == ".ipynb":
+            raise AssertionError(f"Duplicate notebook exported at {rel}")
+    for path in output.glob("*.json"):
+        verify_json_images(json.loads(path.read_text()), path.name)
     for source in pages:
         html = (output / routes[source.as_posix()] / "index.html").read_text()
         page = PageLinks(html)
         layout = PageFormatting(html)
         assert layout.h1_count == 1, f"Expected one article title: {source}"
         assert not layout.problems, f"{source}: {layout.problems}"
+        verify_hydration_images(html, str(source))
         editor = (settings["repository"].replace("://github.com/", "://github.dev/") + "/blob"
                   if source.suffix == ".ipynb" else settings["repository"] + "/edit")
         edit_url = f"{editor}/{settings['branch']}/books/{quote(source.as_posix())}"

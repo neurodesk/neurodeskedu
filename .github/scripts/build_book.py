@@ -369,6 +369,95 @@ def prepare(book: Path, stage: Path, pages: list[Path], toc: list[dict], setting
             path.write_text(text)
 
 
+# MyST theme 2.x writes built assets under _public/; 1.x used build/.
+ASSET_DIRS = ("_public", "build")
+ASSET_URL_PATTERN = re.compile(r"(?:^|/)(" + "|".join(ASSET_DIRS) + r")/(.+)$")
+SHARED_SCREENSHOT_PATTERN = re.compile(
+    r"^https://raw\.githubusercontent\.com/neurodesk/media/[^/]+/screenshots/"
+)
+TURBO_STREAM_ENQUEUE = re.compile(
+    r'(window\.__reactRouterContext\.streamController\.enqueue\()("(?:[^"\\]|\\.)*")(\);)'
+)
+
+
+def _escape_script_json(value: str) -> str:
+    encoded = json.dumps(value, ensure_ascii=False)
+    for char, replacement in (("&", r"\u0026"), (">", r"\u003e"), ("<", r"\u003c"),
+                              ("\u2028", r"\u2028"), ("\u2029", r"\u2029")):
+        encoded = encoded.replace(char, replacement)
+    return encoded
+
+
+def _url_pattern(urls) -> re.Pattern[str]:
+    return re.compile(
+        r'(?<=["\'\s=])(?:'
+        + "|".join(re.escape(url) for url in sorted(urls, key=len, reverse=True))
+        + r')(?=["\'\\\s,>]|$)'
+    )
+
+
+def _rewrite_turbo_stream(text: str, optimized: set[str], replacements: dict[str, str] | None = None) -> str:
+    """Strip urlOptimized keys and rewrite asset URLs in React Router 8 turbo-stream payloads."""
+    matches = list(TURBO_STREAM_ENQUEUE.finditer(text))
+    if not matches:
+        return text
+    payload = "".join(json.loads(match[2]) for match in matches)
+    changed = False
+    lines = []
+    # Turbo-stream separates records strictly with LF; str.splitlines() would split inside
+    # JSON strings on Unicode line separators like U+2028 / U+2029.
+    for line in payload.split("\n"):
+        if line.startswith("["):
+            arr = json.loads(line)
+            if isinstance(arr, list):
+                line_changed = False
+                if optimized:
+                    key_names = {f"_{i}" for i, item in enumerate(arr) if item == "urlOptimized"}
+                    if key_names:
+                        for item in arr:
+                            if not isinstance(item, dict):
+                                continue
+                            for key in list(item):
+                                val = item[key]
+                                if (key in key_names and isinstance(val, int) and not isinstance(val, bool)
+                                        and 0 <= val < len(arr)
+                                        and isinstance(arr[val], str) and arr[val] in optimized):
+                                    del item[key]
+                                    line_changed = True
+                if replacements:
+                    for index, item in enumerate(arr):
+                        if isinstance(item, str) and item in replacements:
+                            arr[index] = replacements[item]
+                            line_changed = True
+                if line_changed:
+                    line = json.dumps(arr, ensure_ascii=False, separators=(",", ":"))
+                    changed = True
+        lines.append(line)
+    if not changed:
+        return text
+    rewritten = matches[0][1] + _escape_script_json("\n".join(lines)) + matches[0][3]
+    parts = []
+    pos = 0
+    for index, match in enumerate(matches):
+        parts.append(text[pos:match.start()])
+        if index == 0:
+            parts.append(rewritten)
+        pos = match.end()
+    parts.append(text[pos:])
+    return "".join(parts)
+
+
+def _replace_urls_in_html(text: str, urls: re.Pattern[str], replacements: dict[str, str]) -> str:
+    """Replace asset URLs with context-appropriate escaping in HTML attributes vs inline scripts."""
+    parts = re.split(r"(<script\b[^>]*>.*?</script>)", text, flags=re.S | re.I)
+    for index, part in enumerate(parts):
+        if index % 2 == 1:
+            parts[index] = urls.sub(lambda m: _escape_script_json(replacements[m[0]])[1:-1], part)
+        else:
+            parts[index] = urls.sub(lambda m: html.escape(replacements[m[0]], quote=True), part)
+    return "".join(parts)
+
+
 def preserve_screenshot_pngs(built: Path) -> int:
     """Serve lossless tutorial PNGs instead of MyST's lossy WebP alternatives."""
     optimized = set()
@@ -390,7 +479,7 @@ def preserve_screenshot_pngs(built: Path) -> int:
         collect(json.loads(path.read_text()))
     if not optimized:
         return 0
-    urls = re.compile("|".join(re.escape(url) for url in sorted(optimized, key=len, reverse=True)))
+    urls = _url_pattern(optimized)
     property_pattern = re.compile(
         r'(,\s*)?(?<!\\)"urlOptimized"\s*:\s*(?:'
         + "|".join(re.escape(json.dumps(url)) for url in optimized) + r')(\s*,)?'
@@ -400,6 +489,8 @@ def preserve_screenshot_pngs(built: Path) -> int:
             continue
         original = path.read_text()
         text = property_pattern.sub(lambda m: "," if m[1] and m[2] else "", original)
+        if path.suffix == ".html":
+            text = _rewrite_turbo_stream(text, optimized)
         text = re.sub(r"<source\b[^>]*>", lambda m: "" if urls.search(m[0]) else m[0], text)
         # Without urlOptimized the React image component renders an img directly.
         # Match that structure in the exported HTML to preserve hydration.
@@ -423,16 +514,15 @@ def externalize_shared_images(built: Path) -> int:
                 collect(child)
         elif isinstance(value, dict):
             origin = value.get("urlSource", "")
-            if value.get("type") == "image" and isinstance(origin, str) and re.match(
-                r"^https://raw\.githubusercontent\.com/neurodesk/media/[^/]+/screenshots/", origin
-            ):
+            if value.get("type") == "image" and isinstance(origin, str) and SHARED_SCREENSHOT_PATTERN.match(origin):
                 for key in ("url", "urlOptimized"):
                     local = value.get(key)
-                    match = re.search(r"(?:^|/)build/(.+)$", urlsplit(local).path) if isinstance(local, str) else None
+                    match = ASSET_URL_PATTERN.search(urlsplit(local).path) if isinstance(local, str) else None
                     if not match or urlsplit(local).scheme or urlsplit(local).netloc:
                         continue
-                    cached = (built / "build" / unquote(match[1])).resolve()
-                    if not cached.is_relative_to((built / "build").resolve()):
+                    asset_root = (built / match[1]).resolve()
+                    cached = (asset_root / unquote(match[2])).resolve()
+                    if not cached.is_relative_to(asset_root):
                         raise ValueError(f"Unexpected shared-image cache path: {local}")
                     replacements[local] = origin
                     cached_files.add(cached)
@@ -446,7 +536,7 @@ def externalize_shared_images(built: Path) -> int:
         collect(json.loads(path.read_text()))
     if not replacements:
         return 0
-    urls = re.compile("|".join(re.escape(url) for url in sorted(replacements, key=len, reverse=True)))
+    urls = _url_pattern(replacements)
     optimized_property = re.compile(
         r'(,\s*)?(?<!\\)"urlOptimized"\s*:\s*(?:'
         + "|".join(re.escape(json.dumps(url)) for url in optimized) + r')(\s*,)?'
@@ -458,10 +548,14 @@ def externalize_shared_images(built: Path) -> int:
         if optimized_property:
             # Remove the property, rather than publishing a PNG as a WebP picture source.
             text = optimized_property.sub(lambda m: "," if m[1] and m[2] else "", text)
-        text = re.sub(r"<source\b[^>]*>",
-                      lambda m: "" if urls.search(m[0]) else m[0], text)
-        text = re.sub(r"<picture\b[^>]*>(\s*<img\b[^>]*>\s*)</picture>", r"\1", text)
-        text = urls.sub(lambda m: replacements[m[0]], text)
+        if path.suffix == ".html":
+            text = _rewrite_turbo_stream(text, optimized, replacements)
+            text = re.sub(r"<source\b[^>]*>",
+                          lambda m: "" if urls.search(m[0]) else m[0], text)
+            text = re.sub(r"<picture\b[^>]*>(\s*<img\b[^>]*>\s*)</picture>", r"\1", text)
+            text = _replace_urls_in_html(text, urls, replacements)
+        else:
+            text = urls.sub(lambda m: json.dumps(replacements[m[0]], ensure_ascii=False)[1:-1], text)
         if text != original:
             if path.suffix == ".json":
                 json.loads(text)  # Fail before publication if a future serializer changes shape.
@@ -524,11 +618,13 @@ def finish(stage: Path, raw: Path, output: Path, pages: list[Path], settings: di
             f'<script>location.replace({json.dumps(target)} + location.search + location.hash);</script>'
             f'</head><body><a href="{html.escape(target, quote=True)}">Continue to the page</a></body></html>\n'
         )
-    # MyST publishes static_files at the site root and again under build/; pages only use the root copy.
-    shutil.rmtree(built / "build/_static", ignore_errors=True)
-    # MyST also exports every notebook to build/; the Downloads menu serves the raw source from _sources.
-    for export in (built / "build").glob("*.ipynb"):
-        export.unlink()
+    # MyST publishes static_files at the site root and again under the theme asset directory
+    # (_public/ in myst-theme 2.x, build/ in 1.x); pages only use the root copy.
+    # MyST also exports every notebook there; the Downloads menu serves the raw source from _sources.
+    for asset_dir in ASSET_DIRS:
+        shutil.rmtree(built / asset_dir / "_static", ignore_errors=True)
+        for export in (built / asset_dir).glob("*.ipynb"):
+            export.unlink()
     shared_images = externalize_shared_images(built)
     if shared_images:
         print(f"Linked {shared_images} shared screenshots directly to neurodesk/media")
