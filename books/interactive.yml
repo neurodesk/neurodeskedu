@@ -1,0 +1,60 @@
+# Pages whose code cells can run in the reader's browser.
+#
+# On these pages the Thebe power button starts Linux in WebAssembly and
+# runs each cell in a Neurodesk arm64 container loaded from CVMFS (the
+# runtime in _static/neurodesk). Everything else on the site is unchanged.
+#
+# Per page:
+#   host:    container whose Python runs the cells (newest arm64 build of
+#            that tool; default neurodesktop-lite)
+#   python:  interpreter in that container, if python3 on its PATH is not it
+#   data:    where downloads come from in the browser
+#     urls:     download URL -> replacement (relative = this site)
+#     datalad:  dataset URL -> {openneuro: dsXXXXXX} or {index: files.json}
+#               (OpenNeuro GitHub URLs map to OpenNeuro's S3 bucket anyway)
+#     maxFileMB: largest file `datalad get` downloads
+#   static:  cells that keep their saved output: {match: text in the cell, reason}
+pages:
+  examples/workflows/PyBIDS.ipynb:
+    data:
+      # PyBIDS reads file names and JSON sidecars only; the images stay as placeholders.
+      maxFileMB: 1
+  examples/workflows/bids_conversion.ipynb:
+    data:
+      datalad:
+        https://datasets.datalad.org/repronim/heudiconv-reproin-example:
+          index: mirror/heudiconv-reproin-example/files.json
+  examples/structural_imaging/FSL_course_bet.ipynb:
+    data:
+      urls:
+        https://fsl.fmrib.ox.ac.uk/fslcourse/downloads/preCourse.tar.gz: mirror/fsl-course/preCourse-intro.tar.gz
+  examples/electrophysiology/eeg_with_mne.ipynb:
+    host: mne
+    python: /opt/miniconda-latest/envs/mne-1.13.2/bin/python
+  tutorials/phase_processing/unwrapping.ipynb: {}
+  tutorials/phase_processing/swi.ipynb:
+    static:
+      - match: julia clearswi.jl
+        reason: >-
+          Julia compiles CLEAR-SWI the first time it runs, which did not finish within 30 minutes
+          on the browser's emulated CPU. Run this step in Neurodesk on a computer or in the cloud.
+      - match: swi-demo/swi.nii
+        reason: It shows swi.nii, which the CLEAR-SWI step above makes outside the browser.
+  tutorials/about_neurodesk/accessing_neurodesk_tools.ipynb:
+    static:
+      - match: freesurfer/7.4.1
+        reason: FreeSurfer has no arm64 build yet. The output below was recorded on Neurodesk.
+      - match: recon-all
+        reason: FreeSurfer has no arm64 build yet. The output below was recorded on Neurodesk.
+      - match: mri_info
+        reason: FreeSurfer has no arm64 build yet. The output below was recorded on Neurodesk.
+  tutorials/about_neurodesk/MySt_neurodesk.ipynb: {}
+  tutorials/about_neurodesk/RISE_slideshow.ipynb: {}
+  examples/workflows/Magic_commands.ipynb:
+    static:
+      - match: mamba install
+        reason: R and rpy2 cannot be installed in the browser. The output below was recorded on Neurodesk.
+      - match: "%load_ext rpy2"
+        reason: R cells need rpy2 and R packages from CRAN, which the browser cannot install. The output below was recorded on Neurodesk.
+      - match: "%%R"
+        reason: R cells need rpy2 and R packages from CRAN, which the browser cannot install. The output below was recorded on Neurodesk.
