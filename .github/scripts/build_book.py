@@ -396,8 +396,8 @@ def _url_pattern(urls) -> re.Pattern[str]:
     )
 
 
-def _strip_turbo_stream_optimized(text: str, optimized: set[str]) -> str:
-    """Remove urlOptimized entries from React Router 8 turbo-stream hydration payloads."""
+def _rewrite_turbo_stream(text: str, optimized: set[str], replacements: dict[str, str] | None = None) -> str:
+    """Strip urlOptimized keys and rewrite asset URLs in React Router 8 turbo-stream payloads."""
     matches = list(TURBO_STREAM_ENQUEUE.finditer(text))
     if not matches:
         return text
@@ -410,22 +410,28 @@ def _strip_turbo_stream_optimized(text: str, optimized: set[str]) -> str:
         if line.startswith("["):
             arr = json.loads(line)
             if isinstance(arr, list):
-                key_names = {f"_{i}" for i, item in enumerate(arr) if item == "urlOptimized"}
-                if key_names:
-                    line_changed = False
-                    for item in arr:
-                        if not isinstance(item, dict):
-                            continue
-                        for key in list(item):
-                            val = item[key]
-                            if (key in key_names and isinstance(val, int) and not isinstance(val, bool)
-                                    and 0 <= val < len(arr)
-                                    and isinstance(arr[val], str) and arr[val] in optimized):
-                                del item[key]
-                                line_changed = True
-                    if line_changed:
-                        line = json.dumps(arr, ensure_ascii=False, separators=(",", ":"))
-                        changed = True
+                line_changed = False
+                if optimized:
+                    key_names = {f"_{i}" for i, item in enumerate(arr) if item == "urlOptimized"}
+                    if key_names:
+                        for item in arr:
+                            if not isinstance(item, dict):
+                                continue
+                            for key in list(item):
+                                val = item[key]
+                                if (key in key_names and isinstance(val, int) and not isinstance(val, bool)
+                                        and 0 <= val < len(arr)
+                                        and isinstance(arr[val], str) and arr[val] in optimized):
+                                    del item[key]
+                                    line_changed = True
+                if replacements:
+                    for index, item in enumerate(arr):
+                        if isinstance(item, str) and item in replacements:
+                            arr[index] = replacements[item]
+                            line_changed = True
+                if line_changed:
+                    line = json.dumps(arr, ensure_ascii=False, separators=(",", ":"))
+                    changed = True
         lines.append(line)
     if not changed:
         return text
@@ -438,6 +444,17 @@ def _strip_turbo_stream_optimized(text: str, optimized: set[str]) -> str:
             parts.append(rewritten)
         pos = match.end()
     parts.append(text[pos:])
+    return "".join(parts)
+
+
+def _replace_urls_in_html(text: str, urls: re.Pattern[str], replacements: dict[str, str]) -> str:
+    """Replace asset URLs with context-appropriate escaping in HTML attributes vs inline scripts."""
+    parts = re.split(r"(<script\b[^>]*>.*?</script>)", text, flags=re.S | re.I)
+    for index, part in enumerate(parts):
+        if index % 2 == 1:
+            parts[index] = urls.sub(lambda m: _escape_script_json(replacements[m[0]])[1:-1], part)
+        else:
+            parts[index] = urls.sub(lambda m: html.escape(replacements[m[0]], quote=True), part)
     return "".join(parts)
 
 
@@ -473,7 +490,7 @@ def preserve_screenshot_pngs(built: Path) -> int:
         original = path.read_text()
         text = property_pattern.sub(lambda m: "," if m[1] and m[2] else "", original)
         if path.suffix == ".html":
-            text = _strip_turbo_stream_optimized(text, optimized)
+            text = _rewrite_turbo_stream(text, optimized)
         text = re.sub(r"<source\b[^>]*>", lambda m: "" if urls.search(m[0]) else m[0], text)
         # Without urlOptimized the React image component renders an img directly.
         # Match that structure in the exported HTML to preserve hydration.
@@ -531,14 +548,14 @@ def externalize_shared_images(built: Path) -> int:
         if optimized_property:
             # Remove the property, rather than publishing a PNG as a WebP picture source.
             text = optimized_property.sub(lambda m: "," if m[1] and m[2] else "", text)
-            if path.suffix == ".html":
-                text = _strip_turbo_stream_optimized(text, optimized)
-        text = re.sub(r"<source\b[^>]*>",
-                      lambda m: "" if urls.search(m[0]) else m[0], text)
-        text = re.sub(r"<picture\b[^>]*>(\s*<img\b[^>]*>\s*)</picture>", r"\1", text)
-        # SHARED_SCREENSHOT_PATTERN origins are plain HTTPS URLs with no quotes or backslashes,
-        # so direct substitution is valid in HTML attributes, JSON files, and turbo-stream strings.
-        text = urls.sub(lambda m: replacements[m[0]], text)
+        if path.suffix == ".html":
+            text = _rewrite_turbo_stream(text, optimized, replacements)
+            text = re.sub(r"<source\b[^>]*>",
+                          lambda m: "" if urls.search(m[0]) else m[0], text)
+            text = re.sub(r"<picture\b[^>]*>(\s*<img\b[^>]*>\s*)</picture>", r"\1", text)
+            text = _replace_urls_in_html(text, urls, replacements)
+        else:
+            text = urls.sub(lambda m: json.dumps(replacements[m[0]], ensure_ascii=False)[1:-1], text)
         if text != original:
             if path.suffix == ".json":
                 json.loads(text)  # Fail before publication if a future serializer changes shape.

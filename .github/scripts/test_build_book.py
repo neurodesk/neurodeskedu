@@ -240,6 +240,41 @@ class BookBuildTests(unittest.TestCase):
                 self.assertTrue((built / asset_dir / "other.png").exists())
                 self.assertTrue((built / asset_dir / "shared.png.backup").exists())
 
+    def test_shared_screenshot_url_split_across_hydration_chunks_and_escaped_by_context(self):
+        built = self.root / "published-split"
+        (built / "_public").mkdir(parents=True)
+        origin = "https://raw.githubusercontent.com/neurodesk/media/main/screenshots/neurodesk/menu.png?v=1&mode=raw"
+        png = "/edu/_public/shared-split.png"
+        record = {"type": "image", "url": png, "urlSource": origin}
+        (built / "page.json").write_text(json.dumps(record))
+        turbo = [{"_1": 2, "_3": 4, "_5": 6}, "type", "image", "url", png, "urlSource", origin]
+        stream = json.dumps(turbo, ensure_ascii=False, separators=(",", ":")) + "\n"
+        # Split right inside the cached URL itself with no urlOptimized property present.
+        split_at = stream.index("shared-split") + len("shared-")
+        page = (
+            f'<article><h1>Title</h1><figure><img src="{png}" '
+            f'data-canonical-url="{origin.replace("&", "&amp;")}"/></figure></article>'
+            f'<script>window.page = {json.dumps(record)};</script>'
+            '<script>window.__reactRouterContext.streamController.enqueue('
+            + build_book._escape_script_json(stream[:split_at]) + ');</script>'
+            '<script>window.__reactRouterContext.streamController.enqueue('
+            + build_book._escape_script_json(stream[split_at:]) + ');</script>'
+        )
+        (built / "index.html").write_text(page)
+        (built / "_public/shared-split.png").write_bytes(b"image")
+
+        self.assertEqual(externalize_shared_images(built), 1)
+        self.assertFalse((built / "_public/shared-split.png").exists())
+        article = json.loads((built / "page.json").read_text())
+        self.assertEqual(article["url"], origin)
+        verify_json_images(article, "page.json")
+        result = (built / "index.html").read_text()
+        self.assertNotIn(png, result)
+        self.assertIn(f'<img src="{origin.replace("&", "&amp;")}"', result)
+        self.assertIn(r"?v=1\u0026mode=raw", result)
+        self.assertEqual(PageFormatting(result).problems, [])
+        verify_hydration_images(result, "index.html")
+
     def test_external_image_rewrite_handles_optimized_property_positions(self):
         built = self.root / "published"
         (built / "build").mkdir(parents=True)
