@@ -20,7 +20,7 @@ import yaml
 import build_book
 import install_oxipng
 from build_book import adapt_markdown, controls, discover, embed_widgets, externalize_shared_images, finish, merge_streams, prepare
-from verify_book import PageFormatting, PageLinks
+from verify_book import PageFormatting, PageLinks, verify_hydration_images, verify_json_images
 
 
 class BookBuildTests(unittest.TestCase):
@@ -41,28 +41,62 @@ class BookBuildTests(unittest.TestCase):
     def test_tutorial_pngs_remain_lossless_after_client_navigation(self):
         built = self.root / "published"
         built.mkdir()
-        png, webp = "/edu/build/view.png", "/edu/build/view.webp"
+        png, webp = "/edu/_public/view.png", "/edu/_public/view.webp"
         record = {"children": [
             {"type": "image", "urlSource": "/static/tutorials/topic/view.png",
              "url": png, "urlOptimized": webp},
             {"type": "image", "urlSource": "/photo.jpg",
-             "url": "/build/photo.jpg", "urlOptimized": "/build/photo.webp"},
+             "url": "/_public/photo.jpg", "urlOptimized": "/_public/photo.webp"},
         ]}
         (built / "page.json").write_text(json.dumps(record))
+        turbo = [
+            {"_1": 2, "_3": 4, "_5": 6, "_12": 13},
+            "type", "image", "url", png, "urlOptimized", webp,
+            {"_1": 2, "_3": 8, "_5": 9, "_10": 11},
+            "/_public/photo.jpg", "/_public/photo.webp", "note", "<safe & sound>\u2028line\u2029sep",
+            "urlSource", "/static/tutorials/topic/view.png",
+            {"_1": 2, "_5": 15}, ["non-string-value"],
+        ]
+        stream = json.dumps(turbo, ensure_ascii=False, separators=(",", ":")) + "\n"
+        split_at = len(stream) // 2
+        enqueue = (
+            "<script>window.__reactRouterContext.streamController.enqueue("
+            + build_book._escape_script_json(stream[:split_at]) + ");</script>"
+            "<script>window.__reactRouterContext.streamController.enqueue("
+            + build_book._escape_script_json(stream[split_at:]) + ");</script>"
+        )
         (built / "page.html").write_text(
             f'<picture><source srcSet="{webp}" type="image/webp"><img src="{png}"></picture>'
-            '<source srcset="/build/photo.webp"><script>' + json.dumps(record) + '</script>')
+            f'<source srcset="{webp}.backup"><source srcset="/_public/photo.webp">'
+            '<script>' + json.dumps(record) + '</script>' + enqueue)
         (built / "_sources").mkdir()
         raw = built / "_sources/raw.json"
         raw.write_text(json.dumps(record))
+        with self.assertRaises(AssertionError):
+            verify_hydration_images((built / "page.html").read_text(), "before")
         self.assertEqual(build_book.preserve_screenshot_pngs(built), 1)
         published = json.loads((built / "page.json").read_text())
         self.assertNotIn("urlOptimized", published["children"][0])
         self.assertEqual(published["children"][0]["url"], png)
         self.assertEqual(published["children"][1], record["children"][1])
-        self.assertNotIn(webp, (built / "page.html").read_text())
-        self.assertNotIn("<picture", (built / "page.html").read_text())
-        self.assertIn("/build/photo.webp", (built / "page.html").read_text())
+        verify_json_images(published, "page.json")
+        html_out = (built / "page.html").read_text()
+        self.assertNotIn("<picture", html_out)
+        self.assertNotIn(f'srcSet="{webp}"', html_out)
+        self.assertIn(f'<source srcset="{webp}.backup">', html_out)
+        self.assertIn("/_public/photo.webp", html_out)
+        verify_hydration_images(html_out, "page.html")
+        # Verify React Router 8 turbo-stream merged split chunks, escaped Unicode/HTML chars,
+        # skipped non-string urlOptimized values, and removed urlOptimized only on the tutorial PNG.
+        encoded = html_out.split("enqueue(", 1)[1].split(");", 1)[0]
+        self.assertNotIn("<safe", encoded)
+        self.assertNotIn("\u2028", encoded)
+        self.assertNotIn("\u2029", encoded)
+        decoded_turbo = json.loads(json.loads(encoded).strip())
+        self.assertEqual(decoded_turbo[0], {"_1": 2, "_3": 4, "_12": 13})
+        self.assertEqual(decoded_turbo[7], {"_1": 2, "_3": 8, "_5": 9, "_10": 11})
+        self.assertEqual(decoded_turbo[11], "<safe & sound>\u2028line\u2029sep")
+        self.assertEqual(decoded_turbo[14], {"_1": 2, "_5": 15})
         self.assertEqual(json.loads(raw.read_text()), record)
 
     def test_empty_headings_are_removed_without_changing_code_examples(self):
@@ -85,6 +119,13 @@ class BookBuildTests(unittest.TestCase):
         self.assertEqual(good.problems, [])
         image_only = PageFormatting('<article><p><img src="/static/tutorials/batch.png"> </p></article>')
         self.assertEqual(len(image_only.problems), 1)
+        cached = PageFormatting(
+            '<article><h1>Title</h1><figure><img src="/edu/_public/cached.png" '
+            'data-canonical-url="https://raw.githubusercontent.com/neurodesk/media/main/screenshots/neurodesk/menu.png">'
+            '</figure></article>'
+        )
+        self.assertEqual(len(cached.problems), 1)
+        self.assertIn("not externalized", cached.problems[0])
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -133,42 +174,71 @@ class BookBuildTests(unittest.TestCase):
             discover(self.book)
 
     def test_shared_screenshots_stay_external_in_html_and_navigation_without_cached_copies(self):
-        built = self.root / "published"
-        (built / "build").mkdir(parents=True)
         origin = "https://raw.githubusercontent.com/neurodesk/media/main/screenshots/neurodesk/launcher.png"
-        png, webp = "/edu/build/shared.png", "/edu/build/shared.webp"
-        image = {"type": "image", "url": png, "urlSource": origin, "urlOptimized": webp}
-        foreign = {"type": "image", "url": "/edu/build/other.png", "urlSource": "https://example.org/other.png"}
-        record = {"children": [image, foreign]}
-        (built / "page.json").write_text(json.dumps(record))
-        page = (f'<meta name="image" content="{webp}"><picture>'
-                f'<source srcSet="{webp}" type="image/webp"/><img src="{png}"/></picture>'
-                '<source srcset="/edu/build/other.png"/><script>window.page = '
-                + json.dumps(record) + ';</script>')
-        (built / "index.html").write_text(page)
-        for name in ["shared.png", "shared.webp", "other.png"]:
-            (built / "build" / name).write_bytes(b"image")
-        (built / "_sources").mkdir()
-        raw = built / "_sources/example.json"
-        raw.write_text(json.dumps(record))
-        original = raw.read_bytes()
+        for asset_dir in ("_public", "build"):
+            with self.subTest(asset_dir=asset_dir):
+                built = self.root / f"published-{asset_dir}"
+                (built / asset_dir).mkdir(parents=True)
+                png, webp = f"/edu/{asset_dir}/shared.png", f"/edu/{asset_dir}/shared.webp"
+                other = f"/edu/{asset_dir}/other.png"
+                prefix_sibling = f"{png}.backup"
+                image = {"type": "image", "url": png, "urlSource": origin, "urlOptimized": webp}
+                foreign = {"type": "image", "url": other, "urlSource": "https://example.org/other.png"}
+                sibling = {"type": "image", "url": prefix_sibling, "urlSource": "https://example.org/backup.png"}
+                record = {"children": [image, foreign, sibling]}
+                (built / "page.json").write_text(json.dumps(record))
+                turbo = [
+                    {"_1": 2, "_3": 4, "_5": 6, "_7": 8},
+                    "type", "image", "url", png, "urlOptimized", webp, "urlSource", origin,
+                ]
+                enqueue = "window.__reactRouterContext.streamController.enqueue(" + json.dumps(
+                    json.dumps(turbo, separators=(",", ":")) + "\n"
+                ) + ");"
+                page = (f'<link rel="preload" as="image" href="{png}"/>'
+                        f'<meta name="image" content="{webp}"><picture>'
+                        f'<source srcSet="{webp}" type="image/webp"/><img src="{png}"/></picture>'
+                        f'<source srcset="{other}"/><source srcset="{prefix_sibling}"/>'
+                        f'<img src="{prefix_sibling}"/><script>window.page = '
+                        + json.dumps(record) + f';</script><script>{enqueue}</script>')
+                (built / "index.html").write_text(page)
+                for name in ["shared.png", "shared.webp", "other.png", "shared.png.backup"]:
+                    (built / asset_dir / name).write_bytes(b"image")
+                (built / "_sources").mkdir()
+                raw = built / "_sources/example.json"
+                raw.write_text(json.dumps(record))
+                original = raw.read_bytes()
 
-        self.assertEqual(externalize_shared_images(built), 1)
-        article = json.loads((built / "page.json").read_text())
-        self.assertEqual(article["children"][0]["url"], origin)
-        self.assertNotIn("urlOptimized", article["children"][0])
-        self.assertEqual(article["children"][1], foreign)
-        result = (built / "index.html").read_text()
-        self.assertNotIn(png, result)
-        self.assertNotIn(webp, result)
-        self.assertNotIn('type="image/webp"', result)
-        self.assertNotIn("<picture", result)
-        self.assertIn(f'<img src="{origin}"', result)
-        self.assertIn('<source srcset="/edu/build/other.png"/>', result)
-        self.assertEqual(raw.read_bytes(), original)
-        self.assertFalse((built / "build/shared.png").exists())
-        self.assertFalse((built / "build/shared.webp").exists())
-        self.assertTrue((built / "build/other.png").exists())
+                with self.assertRaises(AssertionError):
+                    verify_json_images(record, "before")
+                with self.assertRaises(AssertionError):
+                    verify_hydration_images(page, "before")
+                self.assertEqual(externalize_shared_images(built), 1)
+                article = json.loads((built / "page.json").read_text())
+                self.assertEqual(article["children"][0]["url"], origin)
+                self.assertNotIn("urlOptimized", article["children"][0])
+                self.assertEqual(article["children"][1], foreign)
+                self.assertEqual(article["children"][2], sibling)
+                verify_json_images(article, "page.json")
+                result = (built / "index.html").read_text()
+                self.assertNotIn(f'"{png}"', result)
+                self.assertNotIn(webp, result)
+                self.assertNotIn('type="image/webp"', result)
+                self.assertNotIn("<picture", result)
+                self.assertIn(f'<img src="{origin}"', result)
+                self.assertIn(f'<link rel="preload" as="image" href="{origin}"/>', result)
+                self.assertIn(f'<source srcset="{other}"/>', result)
+                self.assertIn(f'<source srcset="{prefix_sibling}"/>', result)
+                self.assertIn(f'<img src="{prefix_sibling}"/>', result)
+                verify_hydration_images(result, "index.html")
+                encoded = result.split("enqueue(", 1)[1].split(");", 1)[0]
+                decoded_turbo = json.loads(json.loads(encoded).strip())
+                self.assertEqual(decoded_turbo[0], {"_1": 2, "_3": 4, "_7": 8})
+                self.assertEqual(decoded_turbo[4], origin)
+                self.assertEqual(raw.read_bytes(), original)
+                self.assertFalse((built / asset_dir / "shared.png").exists())
+                self.assertFalse((built / asset_dir / "shared.webp").exists())
+                self.assertTrue((built / asset_dir / "other.png").exists())
+                self.assertTrue((built / asset_dir / "shared.png.backup").exists())
 
     def test_external_image_rewrite_handles_optimized_property_positions(self):
         built = self.root / "published"
@@ -440,15 +510,22 @@ class BookBuildTests(unittest.TestCase):
         theme_url = self.settings["base_url"] + "/myst-theme.css"
         (built / route / "index.html").write_text(
             f'<html><head><link rel="stylesheet" href="{theme_url}"></head><body>saved output</body></html>')
-        for copy in [built / "_static/widgets/w.html", built / "build/_static/widgets/w.html"]:
+        for copy in [
+            built / "_static/widgets/w.html",
+            built / "_public/_static/widgets/w.html",
+            built / "build/_static/widgets/w.html",
+        ]:
             copy.parent.mkdir(parents=True)
             copy.write_text("widget")
+        (built / "_public/Test_one-0123.ipynb").write_text("{}")
         (built / "build/Test_one-0123.ipynb").write_text("{}")
         finish(stage, self.book, output, pages, self.settings)
         self.assertIn(f'href="{theme_url}"', (output / route / "index.html").read_text())
         self.assertNotIn('myst-theme.css?v=', (output / route / "index.html").read_text())
         self.assertTrue((output / "_static/widgets/w.html").exists())
+        self.assertFalse((output / "_public/_static").exists())
         self.assertFalse((output / "build/_static").exists())
+        self.assertEqual(list((output / "_public").glob("*.ipynb")), [])
         self.assertEqual(list((output / "build").glob("*.ipynb")), [])
         self.assertEqual((output / "_sources" / self.source).read_bytes(), (self.book / self.source).read_bytes())
         self.assertIn('name="citation_author" content="Example Author"', (output / route / "index.html").read_text())
@@ -463,8 +540,10 @@ class BookBuildTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("BOOK_INTEGRATION_TEST"), "set BOOK_INTEGRATION_TEST=1 to run Jupyter Book")
     def test_real_engine_uses_saved_outputs_without_executing(self):
         (self.book / "publishing.yml").write_text(yaml.safe_dump(self.settings))
+        (self.book / "_static").mkdir(exist_ok=True)
+        (self.book / "_static/widget.txt").write_text("static asset")
         (self.book / "myst.yml").write_text(yaml.safe_dump({
-            "version": 1, "project": {},
+            "version": 1, "project": {"static_files": ["_static"]},
             "site": {"template": "book-theme", "options": {"folders": True}},
         }))
         self.notebook["metadata"].pop("widgets")
@@ -478,10 +557,15 @@ class BookBuildTests(unittest.TestCase):
             PageLinks(page.read_text()).links,
         )
         self.assertEqual((output / "_sources" / self.source).read_bytes(), (self.book / self.source).read_bytes())
+        self.assertTrue((output / "_static/widget.txt").exists())
+        for asset_dir in build_book.ASSET_DIRS:
+            self.assertFalse((output / asset_dir / "_static").exists())
+            self.assertEqual(list((output / asset_dir).glob("*.ipynb")), [])
         launches = [url for url in PageLinks(page.read_text()).links if "/hub/user-redirect/git-pull?" in url]
         self.assertEqual(len(launches), 5)
         article = json.loads((self.book / "_build/myst-source/_build/site/content/examples.topic.test-one.json").read_text())
         self.assertEqual(article["frontmatter"]["execute"], {"skip": True})
+        subprocess.run([sys.executable, ".github/scripts/verify_book.py", "--book", str(self.book)], check=True)
 
 
 class PngOptimizationTests(unittest.TestCase):
