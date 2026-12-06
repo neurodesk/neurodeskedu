@@ -1,11 +1,16 @@
 {
   "version": 2,
-  "generated_at": "2026-12-06T06:01:22+00:00",
+  "generated_at": "2026-12-06T12:01:09+00:00",
   "source": {
     "type": "github-issues",
     "repo": "neurodesk/neurodeskedu-reviews"
   },
   "reviews": {
+    "48ff3bd6-6b95-4bfa-81dd-12a3c6233b38": {
+      "state": "queued",
+      "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/63",
+      "source_path": "examples/structural_imaging/histo2mri.ipynb"
+    },
     "23bf1548-d765-4947-b211-211e1c538714": {
       "state": "in-progress",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/62",
@@ -335,7 +340,7 @@
       "reviewed_at": "2026-03-08",
       "review_commit_sha": "29a43836273f3e069fe9bdac2f1192f4818910fc",
       "source_path": "examples/workflows/ipyniivue_ipywidgets.ipynb",
-      "review_content_hash": "d4ef925abd173aa52ad0cee1dff4459124d10ca3cda996ae5b5d1ea369b05e35"
+      "review_content_hash": "37bc9697c9e30c89d4354337fce015de1a5c77e600ffa31b079aa1c9d9154121"
     },
     "521aa89c-987d-4a47-8e75-575e76ea4460": {
       "state": "reviewed",
