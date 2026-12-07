@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "generated_at": "2026-12-07T06:01:20+00:00",
+  "generated_at": "2026-12-07T12:01:08+00:00",
   "source": {
     "type": "github-issues",
     "repo": "neurodesk/neurodeskedu-reviews"
@@ -18,14 +18,6 @@
         "korbinian90"
       ],
       "source_path": "examples/workflows/protoqc.ipynb"
-    },
-    "378baf4c-c107-47b9-a8bf-cc286d89d91e": {
-      "state": "in-progress",
-      "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/33",
-      "reviewers": [
-        "astewartau"
-      ],
-      "source_path": "examples/workflows/nextflow_neurodesk.ipynb"
     },
     "6efa2dd3-1858-4cea-945a-c8751ba86617": {
       "state": "unreviewed",
@@ -64,6 +56,17 @@
         "neurolabusc"
       ],
       "source_path": "examples/functional_imaging/AFNI_preprocessing_plus_glm.ipynb"
+    },
+    "378baf4c-c107-47b9-a8bf-cc286d89d91e": {
+      "state": "reviewed",
+      "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/33",
+      "reviewers": [
+        "astewartau"
+      ],
+      "reviewed_at": "2026-12-07",
+      "review_commit_sha": "62992d70f31848e10882ea21c175abafed82f79d",
+      "source_path": "examples/workflows/nextflow_neurodesk.ipynb",
+      "review_content_hash": "70359924e27a4941f7100715e4e14250d1309860c8942490b401ce8c85627708"
     },
     "3e97519f-e80b-463c-849c-0cd479fc72df": {
       "state": "reviewed",
