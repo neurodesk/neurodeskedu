@@ -261,13 +261,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18728757",
     "website_url": "https://neurodesk.org/edu/examples/workflows/AA_Neurodesk_demo_tour.html",
     "concept_recid": "18728757",
-    "record_id": "23250503",
+    "record_id": "24912576",
     "content_type": "notebook",
-    "checksum": "200cc3eb640f55554d629190a195a830",
+    "checksum": "4a15bdf1bde1a2c083420721f94563dc",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-10-08T23:35:19Z"
+    "updated_at": "2026-12-07T02:27:09Z"
   },
   "books/examples/quantitative_imaging/qsmxt.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728759",
@@ -428,13 +428,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18728788",
     "website_url": "https://neurodesk.org/edu/examples/workflows/bids_conversion.html",
     "concept_recid": "18728788",
-    "record_id": "23250479",
+    "record_id": "24912586",
     "content_type": "notebook",
-    "checksum": "ebc59f8759760d3d1b1f671d4d36be24",
+    "checksum": "3037c54d975c01dbe6f2ca7b75fc6000",
     "authors": [
       "Thuy Dao"
     ],
-    "updated_at": "2026-10-08T23:34:07Z"
+    "updated_at": "2026-12-07T02:27:14Z"
   },
   "books/examples/workflows/papermill-slurm-submission-example.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728790",
