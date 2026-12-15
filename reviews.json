@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "generated_at": "2026-12-15T12:01:27+00:00",
+  "generated_at": "2026-12-15T18:01:44+00:00",
   "source": {
     "type": "github-issues",
     "repo": "neurodesk/neurodeskedu-reviews"
@@ -543,17 +543,6 @@
       "source_path": "examples/functional_imaging/fmriprep.ipynb",
       "review_content_hash": "cbe920fe0bd3450f5a57f9972b6991a1510bc1293f151cf9dff68b559f891843"
     },
-    "9dab0bae-455d-46a8-a15f-f3d449581ce9": {
-      "state": "reviewed",
-      "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/27",
-      "reviewers": [
-        "MoniDoerig"
-      ],
-      "reviewed_at": "2026-03-04",
-      "review_commit_sha": "00e7e122b7fe24109427a11e634ce4edb0146b93",
-      "source_path": "examples/structural_imaging/sct_toolbox.ipynb",
-      "review_content_hash": "7349120eb516b257e2f38503d56c7da48d73ecc5e665004e360e061201d348fa"
-    },
     "20e4499d-61ef-44df-a5c1-6fd48cc5d23f": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/21",
@@ -564,6 +553,17 @@
       "review_commit_sha": "62a503b00a5ee77872135733d944ec0b31991d46",
       "source_path": "examples/spectroscopy/osprey.ipynb",
       "review_content_hash": "c8bbda75107fe8a53e44834220d359e0f84597c132ecc6102e20fdfff06012ac"
+    },
+    "9dab0bae-455d-46a8-a15f-f3d449581ce9": {
+      "state": "reviewed",
+      "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/27",
+      "reviewers": [
+        "MoniDoerig"
+      ],
+      "reviewed_at": "2026-03-04",
+      "review_commit_sha": "00e7e122b7fe24109427a11e634ce4edb0146b93",
+      "source_path": "examples/structural_imaging/sct_toolbox.ipynb",
+      "review_content_hash": "7349120eb516b257e2f38503d56c7da48d73ecc5e665004e360e061201d348fa"
     },
     "cb3ff00e-c02a-45ff-b97f-8b58f1aec62c": {
       "state": "reviewed",
