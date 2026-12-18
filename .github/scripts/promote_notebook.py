@@ -119,6 +119,23 @@ def restore_tracking_metadata(notebook_path: str, tracking: dict) -> None:
         f.write("\n")
 
 
+def promote_file(remote_outputs: str, notebook_path: str) -> None:
+    """Atomically replace notebook_path with remote_outputs while keeping local tracking metadata."""
+    tracking = _tracking_metadata(notebook_path)
+    nb_path = Path(notebook_path)
+    fd, tmp_name = tempfile.mkstemp(prefix=".promote-", suffix=".ipynb", dir=nb_path.parent)
+    os.close(fd)
+    try:
+        shutil.copyfile(remote_outputs, tmp_name)
+        restore_tracking_metadata(tmp_name, tracking)
+        shutil.copymode(nb_path, tmp_name)
+        os.replace(tmp_name, nb_path)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
 def notebooks_match(local_path: str, remote_path: str) -> bool:
     """Compare two notebooks, ignoring only execution artifacts."""
     try:
@@ -223,18 +240,7 @@ def main():
                 ),
                 description=f"download outputs from {branch}",
             )
-            tracking = _tracking_metadata(notebook_path)
-            nb_path = Path(notebook_path)
-            fd, tmp_name = tempfile.mkstemp(prefix=".promote-", suffix=".ipynb", dir=nb_path.parent)
-            os.close(fd)
-            try:
-                shutil.copy(remote_outputs, tmp_name)
-                restore_tracking_metadata(tmp_name, tracking)
-                os.replace(tmp_name, nb_path)
-            except Exception:
-                if os.path.exists(tmp_name):
-                    os.unlink(tmp_name)
-                raise
+            promote_file(remote_outputs, notebook_path)
             print(f"    Promoted from branch '{branch}' -> {notebook_path}")
             sys.exit(0)
 

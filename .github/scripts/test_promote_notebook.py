@@ -1,10 +1,12 @@
 import copy
 import json
+import os
+import stat
 from pathlib import Path
 import tempfile
 import unittest
 
-from promote_notebook import extract_notebook_fingerprint, notebooks_match, restore_tracking_metadata
+from promote_notebook import extract_notebook_fingerprint, notebooks_match, promote_file, restore_tracking_metadata
 
 
 class NotebookFingerprintTests(unittest.TestCase):
@@ -107,6 +109,25 @@ class NotebookFingerprintTests(unittest.TestCase):
         before = Path(path).read_bytes()
         restore_tracking_metadata(path, {"nd_review_id": "same-id"})
         self.assertEqual(Path(path).read_bytes(), before)
+
+    def test_promote_file_handles_read_only_cache_and_preserves_local_mode(self):
+        local_nb = copy.deepcopy(self.notebook)
+        local_nb["metadata"]["nd_review_id"] = "local-id"
+        local_path = self.write("target.ipynb", local_nb)
+        os.chmod(local_path, 0o644)
+
+        cached = copy.deepcopy(self.notebook)
+        cached["cells"][1]["outputs"] = [{"output_type": "stream", "name": "stdout", "text": "cached\n"}]
+        cached_path = self.write("cached.ipynb", cached)
+        os.chmod(cached_path, 0o444)
+        self.addCleanup(lambda: os.path.exists(cached_path) and os.chmod(cached_path, 0o644))
+
+        promote_file(cached_path, local_path)
+        promoted = json.loads(Path(local_path).read_text(encoding="utf-8"))
+        self.assertEqual(promoted["metadata"]["nd_review_id"], "local-id")
+        self.assertEqual(promoted["cells"], cached["cells"])
+        if os.name == "posix":
+            self.assertEqual(stat.S_IMODE(Path(local_path).stat().st_mode), 0o644)
 
 
 if __name__ == "__main__":

@@ -136,11 +136,21 @@ def verify_unique_review_ids(book: Path, pages: list[Path]) -> None:
     for source in pages:
         text = (book / source).read_text(encoding="utf-8")
         if source.suffix == ".ipynb":
-            metadata = json.loads(text).get("metadata")
+            nb = json.loads(text)
+            cells = nb.get("cells") or []
+            first = cells[0] if cells and isinstance(cells[0], dict) and cells[0].get("cell_type") == "markdown" else None
+            first_src = first.get("source", "") if first else ""
+            cell_meta, _ = frontmatter("".join(first_src) if isinstance(first_src, list) else str(first_src))
+            nb_meta = nb.get("metadata")
+            nb_meta = nb_meta if isinstance(nb_meta, dict) else {}
+            candidates = (cell_meta.get("nd_review_id"), nb_meta.get("nd_review_id"))
         else:
             metadata, _ = frontmatter(text)
-        review_id = metadata.get("nd_review_id") if isinstance(metadata, dict) else None
-        review_id = str(review_id).strip() if review_id is not None else ""
+            candidates = (metadata.get("nd_review_id") if isinstance(metadata, dict) else None,)
+        review_id = next(
+            (str(val).strip() for val in candidates if val is not None and str(val).strip()),
+            "",
+        )
         if review_id:
             owners.setdefault(review_id, []).append(source.as_posix())
     duplicates = {review_id: sorted(paths) for review_id, paths in sorted(owners.items()) if len(paths) > 1}

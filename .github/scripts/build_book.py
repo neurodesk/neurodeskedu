@@ -343,8 +343,10 @@ def prepare(book: Path, stage: Path, pages: list[Path], toc: list[dict], setting
                         cell["source"] = content.splitlines(keepends=True)
                     break
         meta["execute"] = {"skip": True}
+        nb_meta = (notebook or {}).get("metadata")
+        nb_review_id = nb_meta.get("nd_review_id") if isinstance(nb_meta, dict) else None
         review_id = next(
-            (str(val).strip() for val in (meta.get("nd_review_id"), (notebook or {}).get("metadata", {}).get("nd_review_id"))
+            (str(val).strip() for val in (meta.get("nd_review_id"), nb_review_id)
              if val is not None and str(val).strip()),
             None,
         )

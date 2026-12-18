@@ -296,25 +296,41 @@ def load_issues_from_fixture(path: str) -> List[Dict[str, Any]]:
 # Registry builder
 # ---------------------------------------------------------------------------
 
+def _frontmatter_review_id(raw: str) -> Optional[str]:
+    """Read a top-level nd_review_id scalar from YAML frontmatter."""
+    # The registry also runs before site dependencies are installed.
+    front = re.match(r"\A---[ \t]*\n(.*?)^(?:---|\.\.\.)[ \t]*$", raw, re.M | re.S)
+    if not front:
+        return None
+    match = re.search(
+        rf"""^nd_review_id:[ \t]*(['"]?)({REVIEW_ID.pattern})\1[ \t]*(?:#.*)?$""",
+        front[1], re.M,
+    )
+    return match[2] if match else None
+
+
 def _file_review_id(path: Path) -> Optional[str]:
-    """Read notebook metadata or a top-level scalar in YAML frontmatter."""
+    """Read notebook cell-0 frontmatter/metadata or Markdown YAML frontmatter."""
     try:
         raw = path.read_text(encoding="utf-8-sig")
         if path.suffix == ".ipynb":
-            review_id = json.loads(raw).get("metadata", {}).get("nd_review_id")
-            if isinstance(review_id, str) and REVIEW_ID.fullmatch(review_id):
-                return review_id
+            nb = json.loads(raw)
+            cells = nb.get("cells") or []
+            if cells and isinstance(cells[0], dict) and cells[0].get("cell_type") == "markdown":
+                source = cells[0].get("source")
+                first_text = "".join(source) if isinstance(source, list) else (source if isinstance(source, str) else "")
+                first_id = _frontmatter_review_id(first_text.replace("\r\n", "\n"))
+                if first_id:
+                    return first_id
+            metadata = nb.get("metadata")
+            review_id = metadata.get("nd_review_id") if isinstance(metadata, dict) else None
+            if isinstance(review_id, str):
+                review_id = review_id.strip()
+                if REVIEW_ID.fullmatch(review_id):
+                    return review_id
         else:
-            # The registry also runs before site dependencies are installed.
-            front = re.match(r"\A---[ \t]*\n(.*?)^(?:---|\.\.\.)[ \t]*$", raw, re.M | re.S)
-            if front:
-                match = re.search(
-                    rf"""^nd_review_id:[ \t]*(['"]?)({REVIEW_ID.pattern})\1[ \t]*(?:#.*)?$""",
-                    front[1], re.M,
-                )
-                if match:
-                    return match[2]
-    except (OSError, UnicodeError, json.JSONDecodeError, AttributeError):
+            return _frontmatter_review_id(raw)
+    except (OSError, UnicodeError, json.JSONDecodeError, AttributeError, TypeError):
         pass
     return None
 
@@ -484,7 +500,8 @@ def should_update(
     registry: Dict[str, Any], previous: Optional[Dict[str, Any]], allow_shrink: bool = False,
 ) -> bool:
     count = len(registry["reviews"])
-    before = len(previous.get("reviews", {})) if isinstance(previous, dict) else 0
+    prev_reviews = previous.get("reviews") if isinstance(previous, dict) else None
+    before = len(prev_reviews) if isinstance(prev_reviews, dict) else 0
     if not count or (not allow_shrink and count * 5 < before * 4):
         raise ValueError(f"Refusing to publish {count} reviews (previously {before})")
     return previous is None or not semantically_equal(registry, previous)
@@ -531,7 +548,9 @@ def main(argv: List[str]) -> int:
         if output.exists():
             try:
                 loaded = json.loads(output.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict) and all(k in loaded for k in ("version", "source", "reviews")):
+                if (isinstance(loaded, dict)
+                        and all(k in loaded for k in ("version", "source", "reviews"))
+                        and isinstance(loaded["reviews"], dict)):
                     previous = loaded
             except (OSError, json.JSONDecodeError):
                 previous = None

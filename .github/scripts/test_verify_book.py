@@ -82,6 +82,16 @@ class UniqueReviewIdTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "id-a: c.ipynb, d.ipynb; id-b: a.ipynb, b.ipynb"):
             verify_unique_review_ids(self.book, pages)
 
+    def test_duplicate_id_in_notebook_cell_frontmatter_fails(self):
+        fm_nb = self.book / "fm.ipynb"
+        fm_nb.write_text(json.dumps({
+            "nbformat": 4, "nbformat_minor": 5, "metadata": {},
+            "cells": [{"cell_type": "markdown", "metadata": {}, "source": "---\nnd_review_id: shared-id\n---\n# Title\n"}],
+        }), encoding="utf-8")
+        pages = [self.notebook("meta.ipynb", "shared-id"), Path("fm.ipynb")]
+        with self.assertRaisesRegex(AssertionError, "shared-id: fm.ipynb, meta.ipynb"):
+            verify_unique_review_ids(self.book, pages)
+
     def test_published_book_has_no_duplicate_review_ids(self):
         book = Path("books")
         if not (book / "intro.md").exists():

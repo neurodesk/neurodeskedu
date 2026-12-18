@@ -338,6 +338,20 @@ class CheckoutTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 registry.main(args)
             self.assertEqual(out.read_bytes(), previous)
+            # Corrupted previous file with non-dict reviews must not crash --guard-update.
+            out.write_text(json.dumps({"version": 2, "source": {}, "reviews": None}), encoding="utf-8")
+            fixture.write_text(json.dumps({"items": [issue(1)]}), encoding="utf-8")
+            self.assertEqual(registry.main(args), 0)
+            self.assertIn("review-1", json.loads(out.read_text(encoding="utf-8"))["reviews"])
+
+    def test_notebook_frontmatter_review_id_is_resolved(self):
+        self.write("frontmatter/moved.ipynb", json.dumps({
+            "metadata": {"nd_review_id": "fallback-id"},
+            "cells": [{"cell_type": "markdown", "source": ["---\n", "nd_review_id: review-10\n", "---\n", "# Title\n"]}],
+        }))
+        reviews = self.build(issue(10, path="old.ipynb"))["reviews"]
+        self.assertEqual(reviews["review-10"]["source_path"], "frontmatter/moved.ipynb")
+        self.assertEqual(self.audit.moved, {10: ("old.ipynb", "frontmatter/moved.ipynb")})
 
 
 class PublicationTests(unittest.TestCase):
@@ -354,6 +368,7 @@ class PublicationTests(unittest.TestCase):
 
         self.assertTrue(registry.should_update(build(4), build(5)))
         self.assertTrue(registry.should_update(build(1), None))
+        self.assertTrue(registry.should_update(build(1), {"version": 2, "source": {}, "reviews": None}))
         self.assertTrue(registry.should_update(build(1), build(5), allow_shrink=True))
         for current, old in [(4, 6), (47, 59), (0, 1)]:
             with self.assertRaises(ValueError):
