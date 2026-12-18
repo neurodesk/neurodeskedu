@@ -421,6 +421,86 @@ class BookBuildTests(unittest.TestCase):
                 self.assertEqual("@reviewer" in text, state in {"reviewed", "stale"})
         self.assertEqual(controls(Path("page.md"), None, {}, self.settings), "")
 
+    def test_review_id_wins_over_a_registry_entry_for_the_same_path(self):
+        reviews = {
+            "own-id": {"state": "in-progress", "source_path": "other/page.ipynb"},
+            "other-id": {"state": "reviewed", "source_path": self.source.as_posix(), "reviewers": ["someone"]},
+        }
+        text = controls(self.source, "own-id", reviews, self.settings)
+        self.assertIn("{admonition} Under review", text)
+        self.assertNotIn("@someone", text)
+        self.assertIs(build_book.find_review_entry(self.source, "own-id", reviews), reviews["own-id"])
+        # An ID the registry does not know still shows Unreviewed rather than the path's entry.
+        text = controls(self.source, "unknown-id", reviews, self.settings)
+        self.assertIn("{admonition} Unreviewed", text)
+        self.assertIn("nd-review-badge--unreviewed", text)
+        self.assertNotIn("@someone", text)
+
+    def test_page_without_review_id_uses_its_registry_entry_by_source_path(self):
+        issue = "https://github.com/neurodesk/neurodeskedu-reviews/issues/7"
+        cases = {"reviewed": "Reviewed", "in-progress": "Under review", "queued": "Unreviewed",
+                 "stale": "Review out-of-date", "unknown": "Unreviewed"}
+        for state, label in cases.items():
+            with self.subTest(state=state):
+                reviews = {
+                    "elsewhere": {"state": "reviewed", "source_path": "examples/other.ipynb"},
+                    "match": {"state": state, "source_path": self.source.as_posix(),
+                              "review_issue_url": issue, "reviewers": ["reviewer"]},
+                }
+                for review_id in (None, ""):
+                    text = controls(self.source, review_id, reviews, self.settings)
+                    self.assertIn("{admonition} " + label, text)
+                    expected = state if state in {"reviewed", "in-progress", "stale"} else "unreviewed"
+                    self.assertIn("nd-review-badge--" + expected, text)
+                    self.assertIn(f"[review issue](<{issue}>)", text)
+                    self.assertEqual("[@reviewer](<https://github.com/reviewer>)" in text,
+                                     state in {"reviewed", "stale"})
+                    self.assertIn("nd-launch", text)
+
+    def test_duplicate_source_paths_pick_a_badge_by_state_precedence(self):
+        order = ["stale", "reviewed", "in-progress", "queued", "unreviewed"]
+        labels = {"stale": "Review out-of-date", "reviewed": "Reviewed", "in-progress": "Under review",
+                  "queued": "Unreviewed", "unreviewed": "Unreviewed"}
+        for index, winner in enumerate(order):
+            with self.subTest(winner=winner):
+                reviews = {f"id-{state}": {
+                    "state": state, "source_path": "page.md",
+                    "review_issue_url": f"https://example.org/issues/{state}",
+                } for state in reversed(order[index:])}
+                entry = build_book.find_review_entry(Path("page.md"), None, reviews)
+                self.assertEqual(entry["state"], winner)
+                self.assertIn("{admonition} " + labels[winner], controls(Path("page.md"), None, reviews, self.settings))
+        # Equal states fall back to the issue URL, independent of registry order.
+        tied = [{"state": "reviewed", "source_path": "page.md", "review_issue_url": f"https://example.org/issues/{n}"}
+                for n in (3, 1, 2)]
+        for entries in (tied, list(reversed(tied))):
+            reviews = {f"id-{n}": entry for n, entry in enumerate(entries)}
+            entry = build_book.find_review_entry(Path("page.md"), None, reviews)
+            self.assertEqual(entry["review_issue_url"], "https://example.org/issues/1")
+
+    def test_pages_missing_from_the_registry_get_no_review_badge(self):
+        reviews = {"id": {"state": "reviewed", "source_path": "examples/indexed.ipynb", "reviewers": ["reviewer"]}}
+        for page in ("intro.md", "contribute/review.md", "examples/template.ipynb", "examples/Indexed.ipynb"):
+            with self.subTest(page=page):
+                self.assertIsNone(build_book.find_review_entry(Path(page), None, reviews))
+                self.assertNotIn("nd-review-badge", controls(Path(page), None, reviews, self.settings))
+        self.assertEqual(controls(Path("intro.md"), None, reviews, self.settings), "")
+        self.assertEqual(controls(Path("intro.md"), None, {"id": {"state": "reviewed"}}, self.settings), "")
+
+    def test_preparation_falls_back_to_source_path_without_a_review_id(self):
+        (self.book / "_static").mkdir()
+        (self.book / "_static/reviews.json").write_text(json.dumps({"version": 2, "reviews": {
+            "registry-id": {"state": "reviewed", "source_path": "examples/topic/plain.md", "reviewers": ["reviewer"]},
+        }}))
+        (self.book / "examples/topic/plain.md").write_text("# Plain\n\nText.\n")
+        pages, toc = discover(self.book)
+        prepare(self.book, self.root / "stage", pages, toc, self.settings, {})
+        self.assertIn("{admonition} Reviewed", (self.root / "stage/examples/topic/plain.md").read_text())
+        self.assertNotIn("nd-review-badge", (self.root / "stage/examples/topic/intro.md").read_text())
+        notebook = json.loads((self.root / "stage" / self.source).read_text())
+        # The notebook's own ID is not in the registry, so it shows Unreviewed.
+        self.assertIn("{admonition} Unreviewed", "".join(notebook["cells"][0]["source"]))
+
     def test_saved_widgets_embed_their_model_dependencies_without_unrelated_models(self):
         mime = "application/vnd.jupyter.widget-view+json"
         self.notebook["cells"][1]["outputs"] = [{"output_type": "display_data", "metadata": {},

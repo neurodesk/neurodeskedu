@@ -1,18 +1,17 @@
 """Generate NeurodeskEDU review registry JSON.
 
 Converts GitHub Issues+Labels in the reviews repo into a single registry
-file (reviews.json) consumed by the badge JS on the built site.
+file (reviews.json) used by build_book.py to render badges at build time.
 
 Each review issue contains an HTML comment block with a stable review_id
-(UUID). This same ID is embedded in the notebook/page source so the badge
-JS can match the current page to a registry entry without relying on
-file paths.
+(UUID). This same ID is embedded in the notebook/page source so moved
+files can be matched to their reviews.
 
 Issue body convention:
   <!-- nd-review
   review_id: 550e8400-e29b-41d4-a716-446655440000
   doi_url: https://doi.org/...
-  review_commit_sha: <sha>  (legacy, content hash preferred)
+  review_commit_sha: <sha>  (used for read-only drift audits)
   reviewed_at: 2026-02-12
   reviewers: reviewer-a, reviewer-b
   -->
@@ -36,9 +35,12 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -48,6 +50,12 @@ from typing import Any, Dict, List, Optional, Tuple
 # ---------------------------------------------------------------------------
 
 STATE_PRECEDENCE = ["stale", "reviewed", "in-progress", "queued", "unreviewed"]
+TRUSTED_AUTHORS = {"OWNER", "MEMBER", "COLLABORATOR"}
+# Labels that only repo collaborators/editors can apply (unlike review:queued on the public form).
+EDITOR_BLESSED_STATES = {"reviewed", "in-progress", "stale"}
+SKIP_BOOK_DIRS = {"_build", "_static", ".ipynb_checkpoints"}
+REVIEW_ID = re.compile(r"[A-Za-z0-9_-]{8,128}")
+MAX_PAGES = 50
 
 LABEL_TO_STATE: Dict[str, str] = {
     "reviewed": "reviewed",
@@ -67,14 +75,28 @@ def _utc_now_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
 
 
-def _http_get_json(url: str, token: Optional[str] = None) -> Any:
+def _http_get_json(url: str, token: Optional[str] = None) -> Tuple[Any, str]:
     req = urllib.request.Request(url)
     req.add_header("Accept", "application/vnd.github+json")
     req.add_header("User-Agent", "neurodeskedu-reviews-registry-generator")
     if token:
-        req.add_header("Authorization", f"Bearer {token}")
+        req.add_unredirected_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(req, timeout=60) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        return json.load(resp), resp.headers.get("Link", "")
+
+
+def valid_source_path(path: str, books_dir: Optional[Path] = None) -> bool:
+    if (not re.fullmatch(r"[A-Za-z0-9._+()@/-]+", path)
+            or path.startswith(("/", "-"))
+            or not path.endswith((".ipynb", ".md"))
+            or any(part in {"", ".", ".."} for part in path.split("/"))):
+        return False
+    if books_dir is None:
+        return True
+    try:
+        return books_dir.resolve() in (books_dir / path).resolve().parents
+    except (OSError, RuntimeError):
+        return False
 
 
 def _extract_nd_review_block(body: str) -> Dict[str, str]:
@@ -139,20 +161,38 @@ def _reviewers_from_issue(issue: Dict[str, Any], nd: Dict[str, str]) -> List[str
 # Issue -> registry entry
 # ---------------------------------------------------------------------------
 
-def _issue_to_entry(issue: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any]]:
-    """Extract a single registry entry from a GitHub issue.
+@dataclass
+class IssueAudit:
+    """Diagnostics kept separate from the published registry."""
 
-    Returns (review_id, entry_dict).  review_id is None if the issue
-    doesn't contain a valid nd-review block with a review_id.
-    """
+    untrusted: List[int] = field(default_factory=list)
+    closed_unreviewed: List[int] = field(default_factory=list)
+    invalid_paths: List[int] = field(default_factory=list)
+    moved: Dict[int, Tuple[str, str]] = field(default_factory=dict)
+    orphans: Dict[int, str] = field(default_factory=dict)
+    duplicate_ids: Dict[str, List[str]] = field(default_factory=dict)
+
+
+def _issue_to_entry(
+    issue: Dict[str, Any], books_dir: Optional[Path], paths: Dict[str, str], audit: IssueAudit
+) -> Tuple[Optional[str], Dict[str, Any]]:
+    """Extract an eligible review, retaining exclusions only in the audit."""
+    number = issue.get("number", 0)
+    if "pull_request" in issue:
+        return None, {}
     nd = _extract_nd_review_block(issue.get("body") or "")
 
-    review_id = nd.get("review_id")
-    if not review_id:
+    review_id = nd.get("review_id", "")
+    if not REVIEW_ID.fullmatch(review_id):
         return None, {}
 
-    labels = _labels_from_issue(issue)
-    state = _infer_state(labels)
+    state = _infer_state(_labels_from_issue(issue))
+    if issue.get("author_association") not in TRUSTED_AUTHORS and state not in EDITOR_BLESSED_STATES:
+        audit.untrusted.append(number)
+        return None, {}
+    if issue.get("state", "").lower() == "closed" and state not in {"reviewed", "stale"}:
+        audit.closed_unreviewed.append(number)
+        return None, {}
     reviewers = _reviewers_from_issue(issue, nd)
 
     entry: Dict[str, Any] = {
@@ -162,7 +202,7 @@ def _issue_to_entry(issue: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any
 
     # Optional fields — only include when present
     for key in ("doi_url", "doi"):
-        if nd.get(key):
+        if nd.get(key, "").startswith(("https://", "http://")):
             entry["doi_url"] = nd[key]
             break
     if reviewers:
@@ -173,8 +213,20 @@ def _issue_to_entry(issue: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any
         if nd.get(key):
             entry["review_commit_sha"] = nd[key]
             break
-    if nd.get("source_path"):
-        entry["source_path"] = nd["source_path"]
+    path = nd.get("source_path", "")
+    if "source_path" in nd and not valid_source_path(path, books_dir):
+        audit.invalid_paths.append(number)
+        current = paths.get(review_id, "")
+        if current:
+            entry["source_path"] = current
+    else:
+        current = paths.get(review_id, path)
+        if current != path:
+            audit.moved[number] = (path, current)
+        if current:
+            entry["source_path"] = current
+        if books_dir is not None and (not current or not (books_dir / current).is_file()):
+            audit.orphans[number] = current
 
     return review_id, entry
 
@@ -184,10 +236,35 @@ def _issue_to_entry(issue: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any
 # ---------------------------------------------------------------------------
 
 def load_issues_from_github(reviews_repo: str, token: Optional[str]) -> List[Dict[str, Any]]:
-    q = f'repo:{reviews_repo} is:issue "nd-review"'
-    url = f"https://api.github.com/search/issues?q={urllib.parse.quote(q)}&per_page=100"
-    data = _http_get_json(url, token=token)
-    return list(data.get("items") or [])
+    url = f"https://api.github.com/repos/{reviews_repo}/issues?state=all&per_page=100&direction=asc"
+    issues = []
+    active_token = token
+    for page_index in range(MAX_PAGES):
+        try:
+            page, links = _http_get_json(url, token=active_token)
+        except urllib.error.HTTPError as exc:
+            # Public reviews repo fallback: a revoked/expired PAT should not break scheduled pulls.
+            if page_index == 0 and active_token and exc.code in {401, 403}:
+                print(f"::warning::GitHub token rejected with HTTP {exc.code}; retrying unauthenticated",
+                      file=sys.stderr)
+                active_token = None
+                page, links = _http_get_json(url, token=None)
+            else:
+                raise
+        if not isinstance(page, list):
+            raise ValueError("Expected an array from the GitHub Issues API")
+        for issue in page:
+            if "pull_request" in issue:
+                continue
+            issues.append(issue)
+        match = re.search(r'<([^>]+)>\s*;\s*rel="next"', links)
+        if not match:
+            return issues
+        url = urllib.parse.urljoin(url, match[1])
+        # Never forward the token to another host.
+        if not url.startswith("https://api.github.com/"):
+            raise ValueError("Unexpected GitHub pagination URL")
+    raise RuntimeError(f"GitHub Issues API exceeded {MAX_PAGES} pages")
 
 
 def load_issues_from_fixture(path: str) -> List[Dict[str, Any]]:
@@ -204,23 +281,68 @@ def load_issues_from_fixture(path: str) -> List[Dict[str, Any]]:
 # Registry builder
 # ---------------------------------------------------------------------------
 
-def build_registry(issues: List[Dict[str, Any]], reviews_repo: str) -> Dict[str, Any]:
+def _file_review_id(path: Path) -> Optional[str]:
+    """Read notebook metadata or a top-level scalar in YAML frontmatter."""
+    try:
+        raw = path.read_text(encoding="utf-8-sig")
+        if path.suffix == ".ipynb":
+            review_id = json.loads(raw).get("metadata", {}).get("nd_review_id")
+            if isinstance(review_id, str) and REVIEW_ID.fullmatch(review_id):
+                return review_id
+        else:
+            # The registry also runs before site dependencies are installed.
+            front = re.match(r"\A---[ \t]*\n(.*?)^(?:---|\.\.\.)[ \t]*$", raw, re.M | re.S)
+            if front:
+                match = re.search(
+                    rf"""^nd_review_id:[ \t]*(['"]?)({REVIEW_ID.pattern})\1[ \t]*(?:#.*)?$""",
+                    front[1], re.M,
+                )
+                if match:
+                    return match[2]
+    except (OSError, UnicodeError, json.JSONDecodeError, AttributeError):
+        pass
+    return None
+
+
+def _current_paths(books_dir: Path, audit: IssueAudit) -> Dict[str, str]:
+    matches: Dict[str, List[str]] = {}
+    for path in sorted(books_dir.rglob("*")):
+        if path.suffix not in {".ipynb", ".md"}:
+            continue
+        rel_path = path.relative_to(books_dir)
+        if any(part in SKIP_BOOK_DIRS for part in rel_path.parts[:-1]):
+            continue
+        relative = rel_path.as_posix()
+        if not valid_source_path(relative, books_dir) or not path.is_file():
+            continue
+        review_id = _file_review_id(path)
+        if review_id:
+            matches.setdefault(review_id, []).append(relative)
+    audit.duplicate_ids = {key: paths for key, paths in matches.items() if len(paths) > 1}
+    return {key: paths[0] for key, paths in matches.items() if len(paths) == 1}
+
+
+def build_registry(
+    issues: List[Dict[str, Any]], reviews_repo: str,
+    repo_dir: Optional[Path] = None, audit: Optional[IssueAudit] = None,
+) -> Dict[str, Any]:
+    audit = audit or IssueAudit()
+    books_dir = repo_dir / "books" if repo_dir is not None else None
+    paths = _current_paths(books_dir, audit) if books_dir is not None else {}
     entries: Dict[str, Any] = {}
+    ranks: Dict[str, Tuple[int, int, int]] = {}
 
     for issue in issues:
-        review_id, entry = _issue_to_entry(issue)
+        review_id, entry = _issue_to_entry(issue, books_dir, paths, audit)
         if not review_id:
             continue
 
-        # Duplicate review_id: keep entry with higher-precedence state
-        existing = entries.get(review_id)
-        if existing:
-            old_rank = STATE_PRECEDENCE.index(existing.get("state", "unreviewed"))
-            new_rank = STATE_PRECEDENCE.index(entry.get("state", "unreviewed"))
-            if new_rank < old_rank:
-                entries[review_id] = entry
-        else:
+        # Prefer the strongest state, then trusted authors, then the highest issue number.
+        trusted_rank = 0 if issue.get("author_association") in TRUSTED_AUTHORS else 1
+        rank = (STATE_PRECEDENCE.index(entry["state"]), trusted_rank, -issue.get("number", 0))
+        if review_id not in ranks or rank < ranks[review_id]:
             entries[review_id] = entry
+            ranks[review_id] = rank
 
     return {
         "version": 2,
@@ -229,7 +351,7 @@ def build_registry(issues: List[Dict[str, Any]], reviews_repo: str) -> Dict[str,
             "type": "github-issues",
             "repo": reviews_repo,
         },
-        "reviews": entries,
+        "reviews": dict(sorted(entries.items())),
     }
 
 
@@ -264,38 +386,92 @@ def _content_hash(filepath: Path) -> Optional[str]:
 
 
 def apply_staleness(registry: Dict[str, Any], repo_dir: Path) -> int:
-    """For every 'reviewed' entry with source_path, compare the current
-    scientific content hash against the stored review_content_hash.
-    Only marks as stale when actual source content has changed — ignores
-    outputs, execution counts, and non-scientific metadata.
+    """Refresh current content hashes. Only issue labels determine badge state."""
+    books_dir = repo_dir / "books"
+    for entry in registry["reviews"].values():
+        path = entry.get("source_path", "")
+        if entry["state"] == "reviewed" and valid_source_path(path, books_dir):
+            current_hash = _content_hash(books_dir / path)
+            if current_hash:
+                entry["review_content_hash"] = current_hash
+    return 0
 
-    Falls back to commit SHA comparison if no content hash is stored."""
-    stale_count = 0
-    for review_id, entry in registry.get("reviews", {}).items():
-        if entry.get("state") != "reviewed":
-            continue
-        source_path = entry.get("source_path")
-        if not source_path:
-            continue
 
-        filepath = repo_dir / "books" / source_path
-        current_hash = _content_hash(filepath)
-        if not current_hash:
-            continue
+def _normalized_content(raw: str, path: str) -> Any:
+    """Compare cell types and text, independent of source string/list encoding."""
+    if not path.endswith(".ipynb"):
+        return raw.replace("\r\n", "\n")
+    return [
+        (cell["cell_type"], "".join(cell["source"]).replace("\r\n", "\n"))
+        for cell in json.loads(raw)["cells"]
+        if cell["cell_type"] in ("code", "markdown")
+    ]
 
-        recorded_hash = entry.get("review_content_hash")
-        if recorded_hash:
-            # Content hash comparison — only catches real source changes
-            if current_hash != recorded_hash:
-                entry["state"] = "stale"
-                entry["stale_reason"] = "Source content changed after review"
-                stale_count += 1
-        else:
-            # No content hash stored yet — store current hash for future comparisons
-            # and skip staleness check this time (avoids false positives on migration)
-            entry["review_content_hash"] = current_hash
 
-    return stale_count
+def _drift_status(repo_dir: Path, path: str, sha: str) -> str:
+    if not re.fullmatch(r"[0-9a-fA-F]{7,40}", sha):
+        return "unavailable"
+    try:
+        previous = subprocess.check_output(
+            ["git", "show", f"{sha}:books/{path}"], cwd=repo_dir,
+            stderr=subprocess.DEVNULL, timeout=30,
+        ).decode("utf-8")
+        current = (repo_dir / "books" / path).read_text(encoding="utf-8")
+        if _normalized_content(previous, path) == _normalized_content(current, path):
+            return "unchanged"
+        return "drifted"
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
+        # Shallow checkouts and moves can leave the historical blob unavailable.
+        return "unavailable"
+
+
+def audit_registry(
+    registry: Dict[str, Any], repo_dir: Optional[Path], issues: IssueAudit,
+) -> Dict[str, Any]:
+    """Combine issue diagnostics and Git comparisons without changing the registry."""
+    report = asdict(issues)
+    report.update(drifted=[], unchanged=[], unavailable=[])
+    if repo_dir is None:
+        return report
+    books_dir = repo_dir / "books"
+    for review_id, entry in registry["reviews"].items():
+        path = entry.get("source_path", "")
+        sha = entry.get("review_commit_sha")
+        if (entry["state"] == "reviewed" and sha and valid_source_path(path, books_dir)
+                and (books_dir / path).is_file()):
+            status = _drift_status(repo_dir, path, sha)
+            report[status].append(review_id)
+    return report
+
+
+def _print_audit(report: Dict[str, Any]) -> None:
+    print("Review audit (read-only)")
+    for key in ("untrusted", "closed_unreviewed", "invalid_paths"):
+        print(f"  {key}: " + (", ".join(f"#{n}" for n in sorted(report[key])) or "none"))
+    for number, (old, current) in report["moved"].items():
+        print(f"  moved #{number}: {old} -> {current}")
+    for number, path in report["orphans"].items():
+        print(f"  orphan #{number}: {path or '(no path)'}")
+    for review_id, paths in report["duplicate_ids"].items():
+        print(f"  duplicate {review_id}: {', '.join(paths)}")
+    print("  reviewed: " + ", ".join(
+        f"{len(report[key])} {key}" for key in ("drifted", "unchanged", "unavailable")
+    ))
+
+
+def semantically_equal(left: Dict[str, Any], right: Dict[str, Any]) -> bool:
+    """Ignore the generation timestamp and JSON key order."""
+    return all(left[key] == right[key] for key in ("version", "source", "reviews"))
+
+
+def should_update(
+    registry: Dict[str, Any], previous: Optional[Dict[str, Any]], allow_shrink: bool = False,
+) -> bool:
+    count = len(registry["reviews"])
+    before = len(previous.get("reviews", {})) if isinstance(previous, dict) else 0
+    if not count or (not allow_shrink and count * 5 < before * 4):
+        raise ValueError(f"Refusing to publish {count} reviews (previously {before})")
+    return previous is None or not semantically_equal(registry, previous)
 
 
 # ---------------------------------------------------------------------------
@@ -310,8 +486,14 @@ def main(argv: List[str]) -> int:
                         default=os.environ.get("ND_REVIEWS_OUT", "books/_static/reviews.json"))
     parser.add_argument("--fixture", default=None,
                         help="Load issues from this JSON file instead of the GitHub API.")
-    parser.add_argument("--repo-dir", default=None,
-                        help="Path to the neurodeskedu repo checkout (for staleness detection).")
+    parser.add_argument("--repo-dir", type=Path, default=os.environ.get("ND_REPO_DIR"),
+                        help="Checkout for path resolution, current hashes and drift checks.")
+    parser.add_argument("--audit", action="store_true",
+                        help="Report exclusions, path issues and review drift without changing badges.")
+    parser.add_argument("--guard-update", action="store_true",
+                        help="Reject empty or >20%% smaller registries and preserve unchanged output.")
+    parser.add_argument("--allow-shrink", action="store_true",
+                        help="Allow >20%% drops when used with --guard-update (e.g. intentional bulk close).")
     args = parser.parse_args(argv)
 
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
@@ -320,23 +502,33 @@ def main(argv: List[str]) -> int:
               if args.fixture
               else load_issues_from_github(args.reviews_repo, token))
 
-    registry = build_registry(issues, reviews_repo=args.reviews_repo)
+    audit = IssueAudit()
+    registry = build_registry(issues, args.reviews_repo, args.repo_dir, audit)
+    if args.repo_dir:
+        apply_staleness(registry, args.repo_dir)
+    if args.audit:
+        _print_audit(audit_registry(registry, args.repo_dir, audit))
 
-    # Staleness detection
-    stale_count = 0
-    repo_dir = args.repo_dir or os.environ.get("ND_REPO_DIR")
-    if repo_dir:
-        stale_count = apply_staleness(registry, Path(repo_dir))
+    if args.guard_update:
+        output = Path(args.out)
+        previous = None
+        if output.exists():
+            try:
+                loaded = json.loads(output.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict) and all(k in loaded for k in ("version", "source", "reviews")):
+                    previous = loaded
+            except (OSError, json.JSONDecodeError):
+                previous = None
+        if not should_update(registry, previous, allow_shrink=args.allow_shrink):
+            print("No semantic changes to reviews.json — skipping commit")
+            return 0
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(registry, f, indent=2, sort_keys=False)
         f.write("\n")
 
-    msg = f"Wrote {args.out} — {len(registry['reviews'])} review(s)"
-    if stale_count:
-        msg += f", {stale_count} marked stale"
-    print(msg)
+    print(f"Wrote {args.out} — {len(registry['reviews'])} review(s)")
     return 0
 
 

@@ -7,12 +7,15 @@ on:
       - 'requirements-book.txt'
       - 'requirements-book-browser.txt'
       - '.github/scripts/*book*.py'
+      - '.github/scripts/*promote_notebook.py'
       - '.github/scripts/install_oxipng.py'
       - '.github/scripts/*widget_volumes.py'
       - '.github/scripts/*notebook_outputs.py'
       - '.github/scripts/publish_to_hf.py'
       - '.github/workflows/test-book.yml'
       - '.github/workflows/run_and_publish_notebooks.yml'
+      - 'tools/generate_reviews_registry.py'
+      - 'tools/test_generate_reviews_registry.py'
   push:
     branches: [main]
     paths:
@@ -20,11 +23,14 @@ on:
       - 'requirements-book.txt'
       - 'requirements-book-browser.txt'
       - '.github/scripts/*book*.py'
+      - '.github/scripts/*promote_notebook.py'
       - '.github/scripts/install_oxipng.py'
       - '.github/scripts/*widget_volumes.py'
       - '.github/scripts/*notebook_outputs.py'
       - '.github/scripts/publish_to_hf.py'
       - '.github/workflows/test-book.yml'
+      - 'tools/generate_reviews_registry.py'
+      - 'tools/test_generate_reviews_registry.py'
 
 permissions:
   contents: read
@@ -50,6 +56,9 @@ jobs:
         run: python -m unittest discover -s .github/scripts -p test_build_book.py -v
       - run: python -m unittest discover -s .github/scripts -p test_offload_widget_volumes.py -v
       - run: python -m unittest discover -s .github/scripts -p test_merge_notebook_outputs.py -v
+      - run: python -m unittest discover -s .github/scripts -p test_verify_book.py -v
+      - run: python -m unittest discover -s .github/scripts -p test_promote_notebook.py -v
+      - run: python -m unittest discover -s tools -p test_generate_reviews_registry.py -v
       - run: python .github/scripts/build_book.py
       - run: python .github/scripts/verify_book.py
       - name: Check downloads and navigation in a browser

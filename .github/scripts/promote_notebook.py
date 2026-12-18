@@ -21,6 +21,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -51,6 +52,9 @@ _CELL_SKIP_KEYS = {"execution_count", "outputs", "id"}
 # Cell metadata keys that are execution artifacts
 _CELL_META_SKIP_KEYS = {"ExecuteTime", "execution"}
 
+# Notebook metadata keys that track the notebook but never affect execution
+_NB_META_SKIP_KEYS = {"nd_review_id"}
+
 
 def _strip_cell(cell: dict) -> dict:
     """Return a copy of cell with execution artifacts removed."""
@@ -67,15 +71,52 @@ def extract_notebook_fingerprint(notebook_path: str) -> dict:
     """Extract comparable notebook content, stripping only execution artifacts.
 
     Keeps notebook-level metadata (authors, kernelspec, etc.) and all cell
-    content — only removes fields that change on re-execution.
+    content — only removes fields that change on re-execution, plus tracking
+    metadata that never affects execution (nd_review_id). Injecting a review
+    ID therefore does not invalidate a cached execution.
     """
     with open(notebook_path, "r", encoding="utf-8") as f:
         nb = json.load(f)
 
+    metadata = nb.get("metadata", {})
+    if isinstance(metadata, dict):
+        metadata = {k: v for k, v in metadata.items() if k not in _NB_META_SKIP_KEYS}
+
     return {
-        "metadata": nb.get("metadata", {}),
+        "metadata": metadata,
         "cells": [_strip_cell(c) for c in nb.get("cells", [])],
     }
+
+
+def _tracking_metadata(notebook_path: str) -> dict:
+    """Return the notebook-level metadata that the fingerprint ignores."""
+    with open(notebook_path, "r", encoding="utf-8") as f:
+        metadata = json.load(f).get("metadata", {})
+    if not isinstance(metadata, dict):
+        return {}
+    return {k: v for k, v in metadata.items() if k in _NB_META_SKIP_KEYS}
+
+
+def restore_tracking_metadata(notebook_path: str, tracking: dict) -> None:
+    """Give a promoted notebook the local tracking metadata (e.g. nd_review_id).
+
+    A cached execution may predate the review ID or carry another one; the
+    published notebook must keep the ID that the local source has.
+    """
+    with open(notebook_path, "r", encoding="utf-8") as f:
+        nb = json.load(f)
+    metadata = nb.get("metadata")
+    if not isinstance(metadata, dict):
+        metadata = {}
+    current = {k: v for k, v in metadata.items() if k in _NB_META_SKIP_KEYS}
+    if current == tracking:
+        return
+    metadata = {k: v for k, v in metadata.items() if k not in _NB_META_SKIP_KEYS}
+    metadata.update(tracking)
+    nb["metadata"] = metadata
+    with open(notebook_path, "w", encoding="utf-8") as f:
+        json.dump(nb, f, ensure_ascii=False, indent=1)
+        f.write("\n")
 
 
 def notebooks_match(local_path: str, remote_path: str) -> bool:
@@ -182,7 +223,18 @@ def main():
                 ),
                 description=f"download outputs from {branch}",
             )
-            shutil.copy(remote_outputs, notebook_path)
+            tracking = _tracking_metadata(notebook_path)
+            nb_path = Path(notebook_path)
+            fd, tmp_name = tempfile.mkstemp(prefix=".promote-", suffix=".ipynb", dir=nb_path.parent)
+            os.close(fd)
+            try:
+                shutil.copy(remote_outputs, tmp_name)
+                restore_tracking_metadata(tmp_name, tracking)
+                os.replace(tmp_name, nb_path)
+            except Exception:
+                if os.path.exists(tmp_name):
+                    os.unlink(tmp_name)
+                raise
             print(f"    Promoted from branch '{branch}' -> {notebook_path}")
             sys.exit(0)
 

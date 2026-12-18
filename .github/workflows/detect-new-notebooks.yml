@@ -465,7 +465,7 @@ jobs:
                       `for peer review. Know anyone who'd be a good fit to ` +
                       `review it? Someone familiar with the method or tooling ` +
                       `used tends to work best. Drop a name (or a few) below, ` +
-                      `and @micmas will take it from there.`;
+                      `and @stebo85 will take it from there.`;
 
                     await github.rest.issues.createComment({
                       owner: repoOwner,
@@ -532,7 +532,7 @@ jobs:
         with:
           script: |
             const label = 'review-held';
-            const editor = 'micmas';
+            const editor = 'stebo85';
             const bot = 'github-actions[bot]';
             const { owner, repo } = context.repo;
             const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;

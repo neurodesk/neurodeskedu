@@ -17,6 +17,11 @@ on:
 
   # Or manually
   workflow_dispatch:
+    inputs:
+      allow_shrink:
+        description: 'Allow >20% decrease in registry entries (e.g. after bulk issue cleanup)'
+        type: boolean
+        default: false
 
 concurrency:
   group: generate-reviews
@@ -40,30 +45,36 @@ jobs:
 
       - name: Generate review registry
         env:
-          GITHUB_TOKEN: ${{ secrets.REVIEWS_REPO_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.REVIEWS_REPO_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
+          # Fetch ci-data so we compare against the same snapshot we will push from.
+          git fetch origin ci-data 2>/dev/null || true
+          if git show-ref --verify --quiet refs/remotes/origin/ci-data; then
+            git show origin/ci-data:reviews.json > "$RUNNER_TEMP/reviews.json" 2>/dev/null || rm -f "$RUNNER_TEMP/reviews.json"
+          fi
+          EXTRA_ARGS=""
+          if [ "${{ inputs.allow_shrink }}" = "true" ]; then
+            EXTRA_ARGS="--allow-shrink"
+          fi
           python tools/generate_reviews_registry.py \
             --reviews-repo neurodesk/neurodeskedu-reviews \
-            --out books/_static/reviews.json \
-            --repo-dir .
+            --out "$RUNNER_TEMP/reviews.json" \
+            --repo-dir . --audit --guard-update $EXTRA_ARGS
 
       - name: Push reviews.json to ci-data branch
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          cp books/_static/reviews.json /tmp/reviews.json
-          if git fetch origin ci-data 2>/dev/null; then
-            git checkout ci-data
+          if git show-ref --verify --quiet refs/remotes/origin/ci-data; then
+            git checkout -B ci-data origin/ci-data
           else
             # First run: create orphan branch with no history
             git checkout --orphan ci-data
             git rm -rf . > /dev/null 2>&1 || true
           fi
-          cp /tmp/reviews.json reviews.json
+          cp "$RUNNER_TEMP/reviews.json" reviews.json
           git add reviews.json
-          if git diff --cached --quiet; then
-            echo "No changes to reviews.json"
-          else
+          if ! git diff --cached --quiet; then
             git commit -m "chore: update reviews.json"
             git pull --rebase origin ci-data 2>/dev/null || true
             git push origin ci-data
