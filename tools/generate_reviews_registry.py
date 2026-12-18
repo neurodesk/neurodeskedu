@@ -55,6 +55,8 @@ TRUSTED_AUTHORS = {"OWNER", "MEMBER", "COLLABORATOR"}
 EDITOR_BLESSED_STATES = {"reviewed", "in-progress", "stale"}
 SKIP_BOOK_DIRS = {"_build", "_static", ".ipynb_checkpoints"}
 REVIEW_ID = re.compile(r"[A-Za-z0-9_-]{8,128}")
+DOI_URL = re.compile(r"https://doi\.org/10\.\d{4,9}/[^\s<>\"']+")
+GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
 MAX_PAGES = 50
 
 LABEL_TO_STATE: Dict[str, str] = {
@@ -138,17 +140,21 @@ def _labels_from_issue(issue: Dict[str, Any]) -> List[str]:
     return out
 
 
-def _reviewers_from_issue(issue: Dict[str, Any], nd: Dict[str, str]) -> List[str]:
-    """Return reviewer GitHub handles, preferring the nd-review block."""
-    raw = nd.get("reviewers")
-    if raw:
-        reviewers: List[str] = []
-        for r in re.split(r"[\s,]+", raw.strip()):
-            r = r.strip().lstrip("@")
-            if r:
-                reviewers.append(r)
-        return reviewers
-    # Fallback: issue assignees
+def _reviewers_from_issue(
+    issue: Dict[str, Any], nd: Dict[str, str], *, trust_body: bool = True
+) -> List[str]:
+    """Return reviewer GitHub handles, reading the body only for trusted authors."""
+    if trust_body:
+        raw = nd.get("reviewers")
+        if raw:
+            reviewers: List[str] = []
+            for r in re.split(r"[\s,]+", raw.strip()):
+                r = r.strip().lstrip("@")
+                if r and GITHUB_LOGIN.fullmatch(r):
+                    reviewers.append(r)
+            if reviewers:
+                return reviewers
+    # Fallback (and sole source for untrusted issue authors): editor-managed assignees
     out: List[str] = []
     for a in issue.get("assignees") or []:
         login = a.get("login") if isinstance(a, dict) else None
@@ -187,24 +193,28 @@ def _issue_to_entry(
         return None, {}
 
     state = _infer_state(_labels_from_issue(issue))
-    if issue.get("author_association") not in TRUSTED_AUTHORS and state not in EDITOR_BLESSED_STATES:
+    trusted = issue.get("author_association") in TRUSTED_AUTHORS
+    if not trusted and state not in EDITOR_BLESSED_STATES:
         audit.untrusted.append(number)
         return None, {}
     if issue.get("state", "").lower() == "closed" and state not in {"reviewed", "stale"}:
         audit.closed_unreviewed.append(number)
         return None, {}
-    reviewers = _reviewers_from_issue(issue, nd)
+    reviewers = _reviewers_from_issue(issue, nd, trust_body=trusted)
 
     entry: Dict[str, Any] = {
         "state": state,
         "review_issue_url": issue.get("html_url"),
     }
 
-    # Optional fields — only include when present
-    for key in ("doi_url", "doi"):
-        if nd.get(key, "").startswith(("https://", "http://")):
-            entry["doi_url"] = nd[key]
-            break
+    # Optional fields — only include when present. For untrusted issue authors
+    # admitted via an editor-applied label, ignore body fields they can edit
+    # after labelling (doi_url, reviewers, source_path).
+    if trusted:
+        for key in ("doi_url", "doi"):
+            if DOI_URL.fullmatch(nd.get(key, "")):
+                entry["doi_url"] = nd[key]
+                break
     if reviewers:
         entry["reviewers"] = reviewers
     if nd.get("reviewed_at"):
@@ -213,20 +223,25 @@ def _issue_to_entry(
         if nd.get(key):
             entry["review_commit_sha"] = nd[key]
             break
-    path = nd.get("source_path", "")
-    if "source_path" in nd and not valid_source_path(path, books_dir):
-        audit.invalid_paths.append(number)
+    if not trusted:
         current = paths.get(review_id, "")
         if current:
             entry["source_path"] = current
     else:
-        current = paths.get(review_id, path)
-        if path and current != path:
-            audit.moved[number] = (path, current)
-        if current:
-            entry["source_path"] = current
-        if books_dir is not None and (not current or not (books_dir / current).is_file()):
-            audit.orphans[number] = current
+        path = nd.get("source_path", "")
+        if "source_path" in nd and not valid_source_path(path, books_dir):
+            audit.invalid_paths.append(number)
+            current = paths.get(review_id, "")
+            if current:
+                entry["source_path"] = current
+        else:
+            current = paths.get(review_id, path)
+            if path and current != path:
+                audit.moved[number] = (path, current)
+            if current:
+                entry["source_path"] = current
+            if books_dir is not None and (not current or not (books_dir / current).is_file()):
+                audit.orphans[number] = current
 
     return review_id, entry
 
@@ -337,9 +352,10 @@ def build_registry(
         if not review_id:
             continue
 
-        # Prefer the strongest state, then trusted authors, then the highest issue number.
+        # Prefer trusted authors over untrusted ones (preventing post-label review_id hijacking),
+        # then the strongest state, then the highest issue number.
         trusted_rank = 0 if issue.get("author_association") in TRUSTED_AUTHORS else 1
-        rank = (STATE_PRECEDENCE.index(entry["state"]), trusted_rank, -issue.get("number", 0))
+        rank = (trusted_rank, STATE_PRECEDENCE.index(entry["state"]), -issue.get("number", 0))
         if review_id not in ranks or rank < ranks[review_id]:
             entries[review_id] = entry
             ranks[review_id] = rank

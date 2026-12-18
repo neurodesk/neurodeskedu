@@ -160,10 +160,44 @@ class RegistryTests(unittest.TestCase):
     def test_identifier_and_doi_validation(self):
         for bad in ("short", "x" * 129, "space here", "<script>", "example/123"):
             self.assertFalse(registry.build_registry([issue(1, review_id=bad)], REPO)["reviews"])
-        for url in ("https://doi.org/id", "http://example.org/id", "javascript:alert(1)", "//bad"):
-            row = issue(1, extra=f"doi_url: {url}")
-            entry = registry.build_registry([row], REPO)["reviews"]["review-1"]
-            self.assertEqual(entry.get("doi_url"), url if url.startswith("http") else None)
+        valid_doi = "https://doi.org/10.5281/zenodo.12345"
+        for url, expected in (
+            (valid_doi, valid_doi),
+            ("https://doi.org/not-a-doi", None),
+            ("http://doi.org/10.5281/zenodo.12345", None),
+            ("https://example.org/10.5281/zenodo.12345", None),
+            ("javascript:alert(1)", None),
+            ("//bad", None),
+        ):
+            with self.subTest(url=url):
+                row = issue(1, extra=f"doi_url: {url}")
+                entry = registry.build_registry([row], REPO)["reviews"]["review-1"]
+                self.assertEqual(entry.get("doi_url"), expected)
+
+    def test_untrusted_post_label_body_edits_cannot_spoof_fields_or_hijack_trusted_review(self):
+        tampered = {
+            **issue(
+                99,
+                label="reviewed",
+                review_id="review-blessed",
+                path="examples/spoofed.ipynb",
+                association="NONE",
+                extra="doi_url: https://doi.org/10.5281/zenodo.99999\nreviewers: @fake-reviewer",
+            ),
+            "assignees": [{"login": "real-assignee"}],
+        }
+        hijack = issue(100, label="reviewed", review_id="review-trusted", association="NONE")
+        trusted_queued = issue(10, label="review:queued", review_id="review-trusted", association="MEMBER")
+        for order in ([tampered, hijack, trusted_queued], [trusted_queued, hijack, tampered]):
+            reviews = registry.build_registry(order, REPO)["reviews"]
+            blessed_entry = reviews["review-blessed"]
+            self.assertEqual(blessed_entry["state"], "reviewed")
+            self.assertNotIn("doi_url", blessed_entry)
+            self.assertNotIn("source_path", blessed_entry)
+            self.assertEqual(blessed_entry["reviewers"], ["real-assignee"])
+            # Trusted issue wins over untrusted issue even when untrusted has a higher-precedence label.
+            self.assertEqual(reviews["review-trusted"]["state"], "queued")
+            self.assertEqual(reviews["review-trusted"]["review_issue_url"], trusted_queued["html_url"])
 
     def test_duplicate_winners_and_key_order_are_independent_of_api_order(self):
         rows = [issue(50, "review:queued", review_id="review-z"),
@@ -218,19 +252,23 @@ class CheckoutTests(unittest.TestCase):
         self.write("first.md", "---\nnd_review_id: review-2\n---\n")
         self.write("second.ipynb", notebook("review-2"))
         self.write("no-path/doc.md", "---\nnd_review_id: review-4\n---\n")
+        self.write("blessed/doc.md", "---\nnd_review_id: review-5\n---\n")
         omitted_path = {
             **issue(4),
             "body": "<!-- nd-review\nreview_id: review-4\n-->",
         }
+        blessed_untrusted = issue(5, label="reviewed", path="spoofed.md", association="NONE")
         reviews = self.build(
             issue(1, path="old.md"),
             issue(2, path="first.md"),
             issue(3, review_id="review-1", path="../bad.md"),
             omitted_path,
+            blessed_untrusted,
         )["reviews"]
         self.assertEqual(reviews["review-1"]["source_path"], "new/doc.md")
         self.assertEqual(reviews["review-2"]["source_path"], "first.md")
         self.assertEqual(reviews["review-4"]["source_path"], "no-path/doc.md")
+        self.assertEqual(reviews["review-5"]["source_path"], "blessed/doc.md")
         self.assertEqual(self.audit.duplicate_ids, {"review-2": ["first.md", "second.ipynb"]})
         self.assertEqual(self.audit.moved, {1: ("old.md", "new/doc.md")})
         self.assertEqual(self.audit.invalid_paths, [3])
