@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 import yaml
 
-from build_book import SHARED_SCREENSHOT_PATTERN, TURBO_STREAM_ENQUEUE, discover, merge_streams
+from build_book import SHARED_SCREENSHOT_PATTERN, TURBO_STREAM_ENQUEUE, discover, frontmatter, merge_streams
 
 
 class PageLinks(HTMLParser):
@@ -130,8 +130,39 @@ def verify_hydration_images(html: str, context: str) -> None:
             _check_image_node(node, context)
 
 
+def verify_unique_review_ids(book: Path, pages: list[Path]) -> None:
+    """Fail when pages share an nd_review_id, e.g. a reviewed notebook copied instead of the template."""
+    owners = {}
+    for source in pages:
+        text = (book / source).read_text(encoding="utf-8")
+        if source.suffix == ".ipynb":
+            nb = json.loads(text)
+            cells = nb.get("cells") or []
+            first = cells[0] if cells and isinstance(cells[0], dict) and cells[0].get("cell_type") == "markdown" else None
+            first_src = first.get("source", "") if first else ""
+            cell_meta, _ = frontmatter("".join(first_src) if isinstance(first_src, list) else str(first_src))
+            nb_meta = nb.get("metadata")
+            nb_meta = nb_meta if isinstance(nb_meta, dict) else {}
+            candidates = (cell_meta.get("nd_review_id"), nb_meta.get("nd_review_id"))
+        else:
+            metadata, _ = frontmatter(text)
+            candidates = (metadata.get("nd_review_id") if isinstance(metadata, dict) else None,)
+        review_id = next(
+            (str(val).strip() for val in candidates if val is not None and str(val).strip()),
+            "",
+        )
+        if review_id:
+            owners.setdefault(review_id, []).append(source.as_posix())
+    duplicates = {review_id: sorted(paths) for review_id, paths in sorted(owners.items()) if len(paths) > 1}
+    if duplicates:
+        raise AssertionError("Pages share an nd_review_id; give each copy a new ID or remove it: " + "; ".join(
+            f"{review_id}: {', '.join(paths)}" for review_id, paths in duplicates.items()
+        ))
+
+
 def verify(book: Path, raw: Path) -> None:
     pages, _ = discover(book)
+    verify_unique_review_ids(book, pages)
     output = book / "_build/html"
     routes = json.loads((output / "neurodesk-pages.json").read_text())
     settings = yaml.safe_load((book / "publishing.yml").read_text())

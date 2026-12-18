@@ -220,10 +220,43 @@ def merge_streams(outputs: list[dict]) -> list[dict]:
     return merged
 
 
+# When several registry entries name the same page, the first state listed here wins.
+REVIEW_STATE_PRECEDENCE = ("stale", "reviewed", "in-progress", "queued", "unreviewed")
+
+
+def _review_issue_tiebreak(entry: dict) -> tuple[int, int, str]:
+    """Prefer the highest GitHub issue number, matching generate_reviews_registry.py."""
+    url = str(entry.get("review_issue_url") or "")
+    match = re.search(r"/issues/(\d+)$", url)
+    if match:
+        return (0, -int(match[1]), url)
+    return (1, 0, url)
+
+
+def find_review_entry(source: Path, review_id: str | None, reviews: dict) -> dict | None:
+    """Return the registry entry behind a page's review badge, or None for no badge.
+
+    A page's own nd_review_id always wins; an ID missing from the registry still shows
+    Unreviewed. A page without an ID falls back to the registry's source_path, so the badge
+    survives a lost ID, and pages the registry does not index keep showing no badge.
+    """
+    normalized_id = str(review_id).strip() if review_id is not None else ""
+    if normalized_id:
+        return reviews.get(normalized_id, {})
+    matches = [entry for entry in reviews.values()
+               if isinstance(entry, dict) and entry.get("source_path") == source.as_posix()]
+    if not matches:
+        return None
+    rank = {state: index for index, state in enumerate(REVIEW_STATE_PRECEDENCE)}
+    return min(matches, key=lambda entry: (
+        rank.get(entry.get("state"), len(rank)), _review_issue_tiebreak(entry)
+    ))
+
+
 def controls(source: Path, review_id: str | None, reviews: dict, settings: dict) -> str:
     blocks = []
-    if review_id:
-        entry = reviews.get(review_id, {})
+    entry = find_review_entry(source, review_id, reviews)
+    if entry is not None:
         state = entry.get("state", "unreviewed")
         labels = {"reviewed": "Reviewed", "in-progress": "Under review", "stale": "Review out-of-date"}
         if state not in labels:
@@ -310,7 +343,13 @@ def prepare(book: Path, stage: Path, pages: list[Path], toc: list[dict], setting
                         cell["source"] = content.splitlines(keepends=True)
                     break
         meta["execute"] = {"skip": True}
-        review_id = meta.get("nd_review_id") or (notebook or {}).get("metadata", {}).get("nd_review_id")
+        nb_meta = (notebook or {}).get("metadata")
+        nb_review_id = nb_meta.get("nd_review_id") if isinstance(nb_meta, dict) else None
+        review_id = next(
+            (str(val).strip() for val in (meta.get("nd_review_id"), nb_review_id)
+             if val is not None and str(val).strip()),
+            None,
+        )
         authors = extract_authors_from_content(str(book / source))
         if authors and not meta.get("authors"):
             meta["authors"] = [{"name": name} for name in authors]
