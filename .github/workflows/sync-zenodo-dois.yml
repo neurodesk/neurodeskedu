@@ -45,7 +45,7 @@ jobs:
   reconcile:
     name: Reconcile notebooks and tutorials on Zenodo
     if: github.repository == 'neurodesk/neurodeskedu' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     # Share the concurrency group with run_and_publish_notebooks.yml's publish-dois
     # job so two runs never race on Zenodo uploads or ci-data commits.
     concurrency:

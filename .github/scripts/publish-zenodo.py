@@ -13,11 +13,14 @@ Exit codes:
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
+import ssl
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
@@ -115,21 +118,34 @@ def build_zenodo_metadata(content_name: str, content_type: str,
     }
 
 
-def api_request(url, *, method="GET", data=None, files=None, token=None,
-                headers=None, retries=3, backoff=5):
+def api_request(url, *, method="GET", data=None, file_path=None, files=None,
+                token=None, headers=None, retries=3, backoff=5, timeout=120):
     """Make an HTTP request to the Zenodo API with retry logic.
 
+    ``file_path`` streams the file at that path in chunks (with an explicit
+    ``Content-Length`` header) and re-opens from offset 0 on retries, avoiding
+    single-buffer ``sendall`` drops on multi-megabyte uploads.
+
     ``files`` should be a tuple (filename, file_bytes, content_type) for a
-    single file upload.  When *files* is given, the request is sent as
-    multipart/form-data.  Otherwise *data* (bytes) is sent as the body.
+    single file upload sent as multipart/form-data. Otherwise *data* (bytes)
+    is sent as the body.
     """
-    hdrs = {"Authorization": f"Bearer {token}"} if token else {}
+    base_hdrs = {"Authorization": f"Bearer {token}"} if token else {}
     if headers:
-        hdrs.update(headers)
+        base_hdrs.update(headers)
 
     for attempt in range(1, retries + 1):
+        hdrs = dict(base_hdrs)
+        stream = None
         try:
-            if files:
+            if file_path is not None:
+                file_size = os.path.getsize(file_path)
+                hdrs.setdefault("Content-Type", "application/octet-stream")
+                hdrs["Content-Length"] = str(file_size)
+                stream = open(file_path, "rb")
+                req = urllib.request.Request(url, data=stream, headers=hdrs,
+                                             method=method)
+            elif files:
                 fname, fbytes, ctype = files
                 boundary = f"----ZenodoBoundary{int(time.time()*1000)}"
                 body = bytearray()
@@ -143,14 +159,14 @@ def api_request(url, *, method="GET", data=None, files=None, token=None,
                 body.extend(f"\r\n--{boundary}--\r\n".encode())
                 hdrs["Content-Type"] = f"multipart/form-data; boundary={boundary}"
                 req = urllib.request.Request(url, data=bytes(body), headers=hdrs,
-                                            method=method)
+                                             method=method)
             else:
                 if data is not None:
                     hdrs.setdefault("Content-Type", "application/json")
                 req = urllib.request.Request(url, data=data, headers=hdrs,
-                                            method=method)
+                                             method=method)
 
-            with urllib.request.urlopen(req, timeout=120) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
                 resp_body = resp.read()
                 if resp_body:
                     return json.loads(resp_body)
@@ -160,21 +176,71 @@ def api_request(url, *, method="GET", data=None, files=None, token=None,
             status = exc.code
             err_body = exc.read().decode("utf-8", errors="replace")
             if status in (429, 500, 502, 503, 504) and attempt < retries:
-                wait = backoff * attempt
+                wait = backoff * (2 ** (attempt - 1))
                 print(f"  Retryable HTTP {status}, waiting {wait}s "
                       f"(attempt {attempt}/{retries})...")
                 time.sleep(wait)
                 continue
             print(f"HTTP {status}: {err_body}", file=sys.stderr)
             raise
-        except urllib.error.URLError as exc:
+        except (
+            urllib.error.URLError,
+            http.client.HTTPException,
+            ConnectionError,
+            TimeoutError,
+            ssl.SSLError,
+        ) as exc:
             if attempt < retries:
-                wait = backoff * attempt
-                print(f"  Network error: {exc.reason}, waiting {wait}s "
+                wait = backoff * (2 ** (attempt - 1))
+                reason = getattr(exc, "reason", exc)
+                print(f"  Network error: {reason}, waiting {wait}s "
                       f"(attempt {attempt}/{retries})...")
                 time.sleep(wait)
                 continue
             raise
+        finally:
+            if stream is not None:
+                stream.close()
+
+
+def upload_draft_file(api_url, draft_id, content_path, content_filename, token):
+    """Upload a file to an unpublished draft via the InvenioRDM 3-step files API.
+
+    Uses ``POST /api/records/{id}/draft/files`` -> streamed
+    ``PUT .../content`` -> ``POST .../commit`` so large notebooks stream from
+    disk in chunks rather than sending one monolithic buffer to the legacy
+    bucket endpoint.
+    """
+    base = api_url.rstrip("/")
+    encoded_name = urllib.parse.quote(content_filename, safe="")
+    print(f"  Uploading {content_filename} via InvenioRDM draft files API...")
+
+    # Step 1: Initialize file entry in the draft
+    api_request(
+        f"{base}/api/records/{draft_id}/draft/files",
+        method="POST",
+        data=json.dumps([{"key": content_filename}]).encode("utf-8"),
+        token=token,
+    )
+
+    # Step 2: Stream file bytes in chunks
+    api_request(
+        f"{base}/api/records/{draft_id}/draft/files/{encoded_name}/content",
+        method="PUT",
+        file_path=content_path,
+        headers={"Content-Type": "application/octet-stream"},
+        token=token,
+        retries=4,
+        backoff=5,
+        timeout=300,
+    )
+
+    # Step 3: Commit the uploaded file
+    api_request(
+        f"{base}/api/records/{draft_id}/draft/files/{encoded_name}/commit",
+        method="POST",
+        token=token,
+    )
 
 
 def delete_draft(api_url, dep_id, token):
@@ -226,10 +292,6 @@ def publish_content(content_path, content_key, doi_mapping_path,
     else:
         print(f"No author metadata found for {content_key}, using fallback creator: Neurodesk Project")
 
-    # Read content bytes for upload
-    with open(content_path, "rb") as fh:
-        content_bytes = fh.read()
-
     metadata = build_zenodo_metadata(
         content_name=content_name,
         content_type=content_type,
@@ -278,29 +340,14 @@ def publish_content(content_path, content_key, doi_mapping_path,
             draft_id = draft["id"]
             print(f"  New deposition draft: {draft_id}")
 
-        # Upload content file
-        bucket_url = None
-        # Prefer bucket API (newer) over files API
-        if "links" in draft and "bucket" in draft["links"]:
-            bucket_url = draft["links"]["bucket"]
-
-        if bucket_url:
-            print(f"  Uploading {content_filename} via bucket API...")
-            api_request(
-                f"{bucket_url}/{content_filename}",
-                method="PUT",
-                data=content_bytes,
-                headers={"Content-Type": "application/octet-stream"},
-                token=zenodo_token,
-            )
-        else:
-            print(f"  Uploading {content_filename} via files API...")
-            api_request(
-                f"{api_url}/api/deposit/depositions/{draft_id}/files",
-                method="POST",
-                files=(content_filename, content_bytes, "application/octet-stream"),
-                token=zenodo_token,
-            )
+        # Upload content file via InvenioRDM draft files API (streamed from disk)
+        upload_draft_file(
+            api_url=api_url,
+            draft_id=draft_id,
+            content_path=content_path,
+            content_filename=content_filename,
+            token=zenodo_token,
+        )
 
         # Update metadata
         print("  Updating metadata...")

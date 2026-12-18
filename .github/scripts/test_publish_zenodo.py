@@ -1,5 +1,6 @@
 """Tests for creating and resuming Zenodo publication drafts without network access."""
 
+import http.client
 import importlib.util
 import json
 from pathlib import Path
@@ -50,14 +51,28 @@ class PublishZenodoTests(unittest.TestCase):
 
     def test_new_version_publishes_and_updates_mapping(self):
         with patch.object(publisher, "api_request", side_effect=[
-            {"id": 101}, self.draft, {}, {}, self.published,
+            {"id": 101}, self.draft, {}, {}, {}, {}, self.published,
         ]) as request:
             result = self.publish()
         self.assertEqual(request.call_args_list[0].args[0], f"{self.api_url}/api/records/100/versions")
         self.assertEqual(request.call_args_list[0].kwargs["method"], "POST")
         self.assertEqual(request.call_args_list[1].args[0], f"{self.api_url}/api/deposit/depositions/101")
-        self.assertEqual(request.call_args_list[2].kwargs["data"], self.content.read_bytes())
-        metadata = json.loads(request.call_args_list[3].kwargs["data"])["metadata"]
+        # InvenioRDM 3-step draft files upload: init -> streamed content PUT -> commit
+        self.assertEqual(request.call_args_list[2].args[0], f"{self.api_url}/api/records/101/draft/files")
+        self.assertEqual(request.call_args_list[2].kwargs["method"], "POST")
+        self.assertEqual(json.loads(request.call_args_list[2].kwargs["data"]), [{"key": "example.md"}])
+        self.assertEqual(
+            request.call_args_list[3].args[0],
+            f"{self.api_url}/api/records/101/draft/files/example.md/content",
+        )
+        self.assertEqual(request.call_args_list[3].kwargs["method"], "PUT")
+        self.assertEqual(request.call_args_list[3].kwargs["file_path"], str(self.content))
+        self.assertEqual(
+            request.call_args_list[4].args[0],
+            f"{self.api_url}/api/records/101/draft/files/example.md/commit",
+        )
+        self.assertEqual(request.call_args_list[4].kwargs["method"], "POST")
+        metadata = json.loads(request.call_args_list[5].kwargs["data"])["metadata"]
         self.assertEqual(metadata["creators"], [{"name": "Jane Doe"}])
         self.assertEqual(result["record_id"], "101")
         self.assertEqual(result["doi_url"], "https://doi.org/10.5281/zenodo.99")
@@ -86,7 +101,9 @@ class PublishZenodoTests(unittest.TestCase):
             f"{self.api_url}/api/deposit/depositions/101/files/old-file",
             f"{self.api_url}/api/deposit/depositions/101/files/partial-upload",
         ])
-        self.assertEqual(request.call_args_list[4].kwargs["data"], self.content.read_bytes())
+        content_puts = [c for c in request.call_args_list if c.args[0].endswith("/content")]
+        self.assertEqual(len(content_puts), 1)
+        self.assertEqual(content_puts[0].kwargs["file_path"], str(self.content))
 
     def test_published_or_original_record_is_never_modified(self):
         for record_id, submitted in [(101, True), (100, False), (101, None)]:
@@ -101,7 +118,7 @@ class PublishZenodoTests(unittest.TestCase):
     def test_upload_failure_cleans_up_draft_and_preserves_mapping(self):
         error = urllib.error.URLError("upload interrupted")
         with patch.object(publisher, "api_request", side_effect=[
-            {"id": 101}, self.draft, error, {},
+            {"id": 101}, self.draft, {}, error, {},
         ]) as request:
             with self.assertRaises(urllib.error.URLError):
                 self.publish()
@@ -128,11 +145,59 @@ class PublishZenodoTests(unittest.TestCase):
         del self.mapping[self.content_key]
         self.mapping_path.write_text(json.dumps(self.mapping), encoding="utf-8")
         with patch.object(publisher, "api_request", side_effect=[
-            self.draft, {}, {}, self.published,
+            self.draft, {}, {}, {}, {}, self.published,
         ]) as request:
             self.publish()
         self.assertEqual(request.call_args_list[0].args[0], f"{self.api_url}/api/deposit/depositions")
         self.assertEqual(request.call_args_list[0].kwargs["method"], "POST")
+        self.assertEqual(request.call_args_list[1].args[0], f"{self.api_url}/api/records/101/draft/files")
+
+    def test_streamed_api_request_sets_content_length_and_retries_from_offset_zero(self):
+        seen_payloads = []
+        seen_lengths = []
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b'{"status": "pending"}'
+
+        def fake_urlopen(req, timeout=None):
+            seen_lengths.append(req.get_header("Content-length"))
+            self.assertTrue(hasattr(req.data, "read"), "Expected streamed file object, not raw bytes")
+            # Simulate reading partway before BrokenPipeError on attempt 1, then full read on attempt 2.
+            if len(seen_payloads) == 0:
+                partial = req.data.read(5)
+                seen_payloads.append(partial)
+                raise BrokenPipeError(32, "Broken pipe")
+            if len(seen_payloads) == 1:
+                seen_payloads.append(req.data.read(3))
+                raise http.client.RemoteDisconnected("Remote end closed connection")
+            seen_payloads.append(req.data.read())
+            return FakeResponse()
+
+        with (
+            patch.object(publisher.urllib.request, "urlopen", side_effect=fake_urlopen),
+            patch.object(publisher.time, "sleep") as mock_sleep,
+        ):
+            res = publisher.api_request(
+                f"{self.api_url}/api/records/101/draft/files/example.md/content",
+                method="PUT",
+                file_path=str(self.content),
+                token="tok",
+                retries=3,
+                backoff=1,
+            )
+
+        self.assertEqual(res, {"status": "pending"})
+        expected_bytes = self.content.read_bytes()
+        self.assertEqual(seen_lengths, [str(len(expected_bytes))] * 3)
+        self.assertEqual(seen_payloads[2], expected_bytes)
+        self.assertEqual(mock_sleep.call_count, 2)
 
 
 if __name__ == "__main__":
