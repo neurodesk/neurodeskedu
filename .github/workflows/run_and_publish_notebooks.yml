@@ -1958,16 +1958,15 @@ jobs:
           fi
 
       - name: Refresh reviews.json from the reviews repo
-        # The review badges are rendered client-side from the deployed
-        # _static/reviews.json, so the site only ever shows what was baked in at
-        # build time. Regenerating here means every deploy ships current review
-        # states, instead of whatever happened to be on ci-data — which had gone
-        # stale for months when the upstream repository_dispatch silently failed.
+        # The review badges are baked in at build time from _static/reviews.json,
+        # so regenerating here means every deploy ships current review states
+        # instead of whatever happened to be on ci-data — which had gone stale
+        # for months when the upstream repository_dispatch silently failed.
         # Writes to a temp file first, so a failed run never clobbers the ci-data
         # copy fetched above (which stays as the fallback).
         continue-on-error: true
         env:
-          GITHUB_TOKEN: ${{ secrets.REVIEWS_REPO_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.REVIEWS_REPO_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           if python3 tools/generate_reviews_registry.py \
                --reviews-repo neurodesk/neurodeskedu-reviews \

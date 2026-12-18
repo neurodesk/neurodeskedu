@@ -430,6 +430,7 @@ class BookBuildTests(unittest.TestCase):
         self.assertIn("{admonition} Under review", text)
         self.assertNotIn("@someone", text)
         self.assertIs(build_book.find_review_entry(self.source, "own-id", reviews), reviews["own-id"])
+        self.assertIs(build_book.find_review_entry(self.source, " own-id\n", reviews), reviews["own-id"])
         # An ID the registry does not know still shows Unreviewed rather than the path's entry.
         text = controls(self.source, "unknown-id", reviews, self.settings)
         self.assertIn("{admonition} Unreviewed", text)
@@ -447,7 +448,7 @@ class BookBuildTests(unittest.TestCase):
                     "match": {"state": state, "source_path": self.source.as_posix(),
                               "review_issue_url": issue, "reviewers": ["reviewer"]},
                 }
-                for review_id in (None, ""):
+                for review_id in (None, "", "   "):
                     text = controls(self.source, review_id, reviews, self.settings)
                     self.assertIn("{admonition} " + label, text)
                     expected = state if state in {"reviewed", "in-progress", "stale"} else "unreviewed"
@@ -470,13 +471,16 @@ class BookBuildTests(unittest.TestCase):
                 entry = build_book.find_review_entry(Path("page.md"), None, reviews)
                 self.assertEqual(entry["state"], winner)
                 self.assertIn("{admonition} " + labels[winner], controls(Path("page.md"), None, reviews, self.settings))
-        # Equal states fall back to the issue URL, independent of registry order.
-        tied = [{"state": "reviewed", "source_path": "page.md", "review_issue_url": f"https://example.org/issues/{n}"}
-                for n in (3, 1, 2)]
+        # Equal states prefer the highest issue number, independent of registry order.
+        tied = [
+            {"state": "reviewed", "source_path": "page.md"},
+            *[{"state": "reviewed", "source_path": "page.md", "review_issue_url": f"https://example.org/issues/{n}"}
+              for n in (3, 10, 2)],
+        ]
         for entries in (tied, list(reversed(tied))):
             reviews = {f"id-{n}": entry for n, entry in enumerate(entries)}
             entry = build_book.find_review_entry(Path("page.md"), None, reviews)
-            self.assertEqual(entry["review_issue_url"], "https://example.org/issues/1")
+            self.assertEqual(entry["review_issue_url"], "https://example.org/issues/10")
 
     def test_pages_missing_from_the_registry_get_no_review_badge(self):
         reviews = {"id": {"state": "reviewed", "source_path": "examples/indexed.ipynb", "reviewers": ["reviewer"]}}

@@ -217,13 +217,20 @@ class CheckoutTests(unittest.TestCase):
         self.write(".ipynb_checkpoints/copy.ipynb", notebook("review-1"))
         self.write("first.md", "---\nnd_review_id: review-2\n---\n")
         self.write("second.ipynb", notebook("review-2"))
+        self.write("no-path/doc.md", "---\nnd_review_id: review-4\n---\n")
+        omitted_path = {
+            **issue(4),
+            "body": "<!-- nd-review\nreview_id: review-4\n-->",
+        }
         reviews = self.build(
             issue(1, path="old.md"),
             issue(2, path="first.md"),
             issue(3, review_id="review-1", path="../bad.md"),
+            omitted_path,
         )["reviews"]
         self.assertEqual(reviews["review-1"]["source_path"], "new/doc.md")
         self.assertEqual(reviews["review-2"]["source_path"], "first.md")
+        self.assertEqual(reviews["review-4"]["source_path"], "no-path/doc.md")
         self.assertEqual(self.audit.duplicate_ids, {"review-2": ["first.md", "second.ipynb"]})
         self.assertEqual(self.audit.moved, {1: ("old.md", "new/doc.md")})
         self.assertEqual(self.audit.invalid_paths, [3])

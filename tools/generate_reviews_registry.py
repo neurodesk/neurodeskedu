@@ -221,7 +221,7 @@ def _issue_to_entry(
             entry["source_path"] = current
     else:
         current = paths.get(review_id, path)
-        if current != path:
+        if path and current != path:
             audit.moved[number] = (path, current)
         if current:
             entry["source_path"] = current
