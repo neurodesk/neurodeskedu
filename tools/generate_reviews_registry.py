@@ -491,9 +491,25 @@ def _print_audit(report: Dict[str, Any]) -> None:
     ))
 
 
+def _semantic_reviews(reviews: Any) -> Any:
+    if not isinstance(reviews, dict):
+        return reviews
+    return {
+        review_id: (
+            {k: v for k, v in entry.items() if k != "review_content_hash"}
+            if isinstance(entry, dict) else entry
+        )
+        for review_id, entry in reviews.items()
+    }
+
+
 def semantically_equal(left: Dict[str, Any], right: Dict[str, Any]) -> bool:
-    """Ignore the generation timestamp and JSON key order."""
-    return all(left[key] == right[key] for key in ("version", "source", "reviews"))
+    """Ignore generation timestamp, JSON key order, and unused review_content_hash."""
+    return (
+        left.get("version") == right.get("version")
+        and left.get("source") == right.get("source")
+        and _semantic_reviews(left.get("reviews")) == _semantic_reviews(right.get("reviews"))
+    )
 
 
 def should_update(
