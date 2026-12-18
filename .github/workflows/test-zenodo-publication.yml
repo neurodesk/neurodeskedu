@@ -4,16 +4,22 @@ on:
   push:
     paths:
       - '.github/scripts/publish-zenodo.py'
+      - '.github/scripts/sync_zenodo_dois.py'
       - '.github/scripts/notebook_metadata.py'
       - '.github/scripts/test_publish_zenodo.py'
+      - '.github/scripts/test_sync_zenodo_dois.py'
       - '.github/scripts/test_notebook_metadata.py'
+      - '.github/workflows/sync-zenodo-dois.yml'
       - '.github/workflows/test-zenodo-publication.yml'
   pull_request:
     paths:
       - '.github/scripts/publish-zenodo.py'
+      - '.github/scripts/sync_zenodo_dois.py'
       - '.github/scripts/notebook_metadata.py'
       - '.github/scripts/test_publish_zenodo.py'
+      - '.github/scripts/test_sync_zenodo_dois.py'
       - '.github/scripts/test_notebook_metadata.py'
+      - '.github/workflows/sync-zenodo-dois.yml'
       - '.github/workflows/test-zenodo-publication.yml'
 
 permissions:
@@ -28,5 +34,5 @@ jobs:
         with:
           python-version: '3.15'
       - run: python -m pip install pyyaml
-      - run: python -m unittest discover -s .github/scripts -p test_publish_zenodo.py -v
+      - run: python -m unittest discover -s .github/scripts -p "test_*zenodo*.py" -v
       - run: python .github/scripts/test_notebook_metadata.py

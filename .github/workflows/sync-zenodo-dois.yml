@@ -1,0 +1,168 @@
+# =============================================================================
+# Reconcile Zenodo DOIs
+# =============================================================================
+# Periodically scans all notebooks under books/ and tutorials under
+# books/tutorials/ against doi-mapping.json on the ci-data branch.
+#
+# When a notebook's executed copy on HuggingFace (main branch) matches the
+# current git main source but is missing from or newer than doi-mapping.json
+# (e.g. after a transient Zenodo outage), this workflow publishes it to Zenodo,
+# updates doi-mapping.json on ci-data immediately so minted DOIs are never
+# orphaned, and triggers a cached book-only Pages deploy so updated DOI badges
+# go live.
+# =============================================================================
+
+name: Reconcile Zenodo DOIs
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Audit only — report missing/outdated DOIs without uploading to Zenodo'
+        type: boolean
+        default: false
+      verify_remote:
+        description: 'Also check that existing Zenodo record IDs resolve (re-publish 404/410s)'
+        type: boolean
+        default: false
+      notebook_selector:
+        description: 'Optional single path relative to books/ (e.g. examples/structural_imaging/histo2mri.ipynb)'
+        type: string
+        default: ''
+      max_uploads:
+        description: 'Maximum Zenodo uploads in this run (0 = unlimited)'
+        type: string
+        default: '0'
+      skip_deploy:
+        description: 'Update doi-mapping.json on ci-data without redeploying GitHub Pages'
+        type: boolean
+        default: false
+
+jobs:
+  reconcile:
+    name: Reconcile notebooks and tutorials on Zenodo
+    if: github.repository == 'neurodesk/neurodeskedu' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-22.04
+    # Share the concurrency group with run_and_publish_notebooks.yml's publish-dois
+    # job so two runs never race on Zenodo uploads or ci-data commits.
+    concurrency:
+      group: publish-dois
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    outputs:
+      changed: ${{ steps.sync.outputs.changed }}
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+
+      - name: Install reconciliation dependencies
+        run: python -m pip install -q pyyaml "huggingface_hub>=0.32.0"
+
+      - name: Fetch doi-mapping.json from ci-data branch
+        run: |
+          if git fetch origin ci-data 2>/dev/null && git show origin/ci-data:doi-mapping.json > "$RUNNER_TEMP/doi-mapping.json" 2>/dev/null; then
+            echo "Loaded doi-mapping.json from ci-data branch"
+          else
+            echo "{}" > "$RUNNER_TEMP/doi-mapping.json"
+            echo "ci-data branch not found, starting with empty mapping"
+          fi
+
+      - name: Scan and publish missing or outdated Zenodo DOIs
+        id: sync
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_REPO: neurodeskorg/neurodeskedu
+          HF_BRANCH: main
+          ZENODO_TOKEN: ${{ secrets.ZENODO_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run == true }}
+          VERIFY_REMOTE: ${{ inputs.verify_remote == true }}
+          NOTEBOOK_SELECTOR: ${{ inputs.notebook_selector }}
+          MAX_UPLOADS: ${{ inputs.max_uploads || '0' }}
+        run: |
+          ARGS=(
+            --repo-dir .
+            --doi-mapping "$RUNNER_TEMP/doi-mapping.json"
+            --hf-repo "$HF_REPO"
+            --hf-branch "$HF_BRANCH"
+            --site-base-url "https://neurodesk.org/edu"
+            --max-uploads "$MAX_UPLOADS"
+            --summary-json "$RUNNER_TEMP/zenodo-sync-summary.json"
+          )
+          if [ "$DRY_RUN" = "true" ]; then
+            ARGS+=(--dry-run)
+          fi
+          if [ "$VERIFY_REMOTE" = "true" ]; then
+            ARGS+=(--verify-remote)
+          fi
+          if [ -n "$NOTEBOOK_SELECTOR" ]; then
+            ARGS+=(--notebook-selector "$NOTEBOOK_SELECTOR")
+          fi
+
+          set +e
+          python .github/scripts/sync_zenodo_dois.py "${ARGS[@]}"
+          RC=$?
+          set -e
+
+          echo "rc=$RC" >> "$GITHUB_OUTPUT"
+          if [ -f "$RUNNER_TEMP/zenodo-sync-summary.json" ]; then
+            CHANGED=$(python -c 'import json, sys; print("true" if json.load(open(sys.argv[1])).get("changed") else "false")' "$RUNNER_TEMP/zenodo-sync-summary.json")
+          else
+            CHANGED="false"
+          fi
+          echo "changed=$CHANGED" >> "$GITHUB_OUTPUT"
+
+      # Persist doi-mapping.json BEFORE checking rc so any DOIs minted before a
+      # later item failed are never orphaned on Zenodo.
+      - name: Push updated doi-mapping.json to ci-data branch
+        if: steps.sync.outputs.changed == 'true' && inputs.dry_run != true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if git fetch origin ci-data 2>/dev/null; then
+            git checkout -B ci-data origin/ci-data
+          else
+            git checkout --orphan ci-data
+            git rm -rf . > /dev/null 2>&1 || true
+          fi
+          cp "$RUNNER_TEMP/doi-mapping.json" doi-mapping.json
+          git add doi-mapping.json
+          if git diff --cached --quiet; then
+            echo "No changes to doi-mapping.json"
+          else
+            git commit -m "chore: reconcile Zenodo doi-mapping.json"
+            git pull --rebase origin ci-data 2>/dev/null || true
+            git push origin ci-data
+          fi
+
+      - name: Fail if any Zenodo uploads failed
+        if: steps.sync.outputs.rc != '0'
+        run: |
+          echo "::error::Zenodo reconciliation completed with errors (exit code ${{ steps.sync.outputs.rc }}). Any successful updates were saved to ci-data."
+          exit 1
+
+  # Rebuild and publish GitHub Pages from cached notebooks whenever doi-mapping.json
+  # changed so the new/updated Zenodo DOI badges appear on the site.
+  deploy:
+    name: Redeploy Pages with updated DOIs
+    needs: reconcile
+    if: >-
+      always() &&
+      needs.reconcile.outputs.changed == 'true' &&
+      inputs.dry_run != true &&
+      inputs.skip_deploy != true
+    permissions:
+      contents: write
+    uses: ./.github/workflows/run_and_publish_notebooks.yml
+    with:
+      use_notebook_cache: true
+    secrets: inherit
