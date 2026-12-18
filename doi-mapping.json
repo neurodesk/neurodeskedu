@@ -379,13 +379,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18728778",
     "website_url": "https://neurodesk.org/edu/examples/spectroscopy/lcmodel.html",
     "concept_recid": "18728778",
-    "record_id": "19180706",
+    "record_id": "25375216",
     "content_type": "notebook",
-    "checksum": "00564ac3ef93b4e37f1de34a48933ffb",
+    "checksum": "daee54808ee5224b41cfeb11cead49c6",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-03-23T07:29:55Z"
+    "updated_at": "2026-12-18T08:50:25Z"
   },
   "books/examples/structural_imaging/FSL_course_bet.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728780",
@@ -440,23 +440,25 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18728790",
     "website_url": "https://neurodesk.org/edu/examples/workflows/papermill-slurm-submission-example.html",
     "concept_recid": "18728790",
-    "record_id": "19059354",
+    "record_id": "25375387",
     "content_type": "notebook",
-    "checksum": "275471eb40b487ca728dd53229cbfd1a",
-    "authors": [],
-    "updated_at": "2026-03-17T04:04:11Z"
+    "checksum": "331bddc2a6b0b43e392f9fb6abe25849",
+    "authors": [
+      "Steffen Bollmann"
+    ],
+    "updated_at": "2026-12-18T08:54:26Z"
   },
   "books/examples/structural_imaging/sct_toolbox.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728792",
     "website_url": "https://neurodesk.org/edu/examples/structural_imaging/sct_toolbox.html",
     "concept_recid": "18728792",
-    "record_id": "18856226",
+    "record_id": "25375294",
     "content_type": "notebook",
-    "checksum": "b69073c2e57c4becfdc3c12c12b2fe7e",
+    "checksum": "418f78c3119dbf274452ba81a650d6f1",
     "authors": [
       "Steffen Bollmann"
     ],
-    "updated_at": "2026-03-04T00:30:51Z"
+    "updated_at": "2026-12-18T08:52:26Z"
   },
   "books/examples/electrophysiology/eeg_with_mne.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728794",
