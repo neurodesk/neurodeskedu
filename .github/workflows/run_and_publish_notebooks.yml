@@ -81,9 +81,20 @@ on:
         type: boolean
         default: false
 
-  # Called by scheduled-drift-check.yml for the monthly drift health check.
+  # Called by scheduled-drift-check.yml for the monthly drift health check, and by
+  # generate-reviews.yml (use_notebook_cache) to redeploy Pages when review badges change.
   workflow_call:
     inputs:
+      use_notebook_cache:
+        description: 'Book-only rebuild: skip notebook execution (and with it the review-branch PR and Zenodo DOIs) and build from cached executed notebooks on HuggingFace.'
+        required: false
+        type: boolean
+        default: false
+      reviews_artifact:
+        description: 'Optional same-run workflow artifact name containing a validated reviews.json to publish verbatim instead of re-fetching.'
+        required: false
+        type: string
+        default: ''
       drift_check:
         description: 'Drift-check mode: force all notebooks, skip the HF cache-promote, and do no side effects (HF/Zenodo/Pages).'
         required: false
@@ -112,6 +123,7 @@ jobs:
   # ---------------------------------------------------------------------------
   setup:
     name: Setup Environment
+    if: inputs.use_notebook_cache != true
     runs-on: ubuntu-22.04
     outputs:
       heavy_notebooks: ${{ steps.select_runner.outputs.heavy_notebooks }}
@@ -248,6 +260,7 @@ jobs:
   # ---------------------------------------------------------------------------
   select-notebooks:
     name: Select Notebooks to Run
+    if: inputs.use_notebook_cache != true
     runs-on: ubuntu-22.04
     outputs:
       notebook_list: ${{ steps.list_notebooks.outputs.notebook_list }}
@@ -1738,6 +1751,12 @@ jobs:
           find ${{ github.workspace }} -name '.git' -type d -exec sudo chmod -R u+w {}/annex \; 2>/dev/null || true
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A cached rebuild (e.g. generate-reviews.yml) shares this job's concurrency group with
+          # push deploys, and a newly queued job cancels the pending one. Build the branch tip,
+          # not the triggering SHA, so a rebuild that displaces a queued push deploy still ships
+          # that push. Empty ref (every other run) keeps the default: the triggering SHA.
+          ref: ${{ inputs.use_notebook_cache && github.ref || '' }}
 
       - name: Configure runner (Optimize Disk Space)
         if: runner.os == 'Linux'
@@ -1785,25 +1804,39 @@ jobs:
       # means losing the widget state (stored in notebook metadata, not git).
       - name: Backfill missing notebooks from HuggingFace cache
         # Cache-warming only — a transient HF rate-limit (429) must not fail a deploy
-        # where every notebook already passed. Non-fatal by design.
-        continue-on-error: true
+        # where every notebook already passed. Non-fatal by design, except in cached
+        # (book-only) mode: there the cache is the only source of outputs, so a failure
+        # would publish every notebook without outputs. Fail and keep the live site instead.
+        continue-on-error: ${{ inputs.use_notebook_cache != true }}
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_REPO: neurodeskorg/neurodeskedu
           HF_BRANCH: ${{ github.ref_name }}
+          STRICT_CACHE: ${{ inputs.use_notebook_cache == true }}
         run: |
           echo "========== Backfilling missing notebooks from HuggingFace =========="
           pip install -q "huggingface_hub>=0.32.0"
 
           python3 << 'PYEOF'
+          import json
           import os
           import shutil
+          import sys
           from pathlib import Path
           from huggingface_hub import list_repo_files, hf_hub_download
 
           hf_repo = os.environ["HF_REPO"]
           hf_branch = os.environ.get("HF_BRANCH", "main")
-          print(f"Using HF branch: {hf_branch}")
+          strict_cache = os.environ.get("STRICT_CACHE") == "true"
+          print(f"Using HF branch: {hf_branch} (strict_cache={strict_cache})")
+
+          skip_set = set()
+          skip_file = Path(".github/skip-notebooks.txt")
+          if skip_file.exists():
+              for line in skip_file.read_text(encoding="utf-8").splitlines():
+                  s = line.strip()
+                  if s and not s.startswith("#"):
+                      skip_set.add(s)
 
           # Get list of notebooks in the git repo
           git_notebooks = list(Path("books").rglob("*.ipynb"))
@@ -1829,9 +1862,11 @@ jobs:
           downloaded = 0
           skipped = 0
           missing = []
+          missing_required = []
 
           for nb_path in git_notebooks:
               nb_name = nb_path.stem
+              rel_posix = nb_path.relative_to(Path("books")).as_posix()
 
               # Skip if already downloaded as current-run artifact (takes priority)
               if nb_path.name in existing_artifacts:
@@ -1839,10 +1874,14 @@ jobs:
                   continue
 
               # Outputs notebooks are stored under outputs/ prefix on HF
-              hf_outputs_path = "outputs/" + str(nb_path).removeprefix("books/")
+              hf_outputs_path = "outputs/" + rel_posix
 
               if hf_outputs_path not in hf_files:
                   missing.append(str(nb_path))
+                  if rel_posix not in skip_set:
+                      nb_json = json.loads(nb_path.read_text(encoding="utf-8"))
+                      if any(c.get("cell_type") == "code" for c in nb_json.get("cells", [])):
+                          missing_required.append(rel_posix)
                   continue
 
               # Download to artifact structure: loaded-artifacts/executed-{name}/{name}.ipynb
@@ -1865,17 +1904,26 @@ jobs:
                   print(f"    - {m}")
               if len(missing) > 10:
                   print(f"    ... and {len(missing) - 10} more")
+          if strict_cache and missing_required:
+              print("::error::Missing HuggingFace cache outputs in cached mode for: " + ", ".join(sorted(missing_required)))
+              sys.exit(1)
           PYEOF
 
       - name: Save source notebooks before merge
         run: cp -a books "$RUNNER_TEMP/source-books"
 
       - name: Merge executed notebooks into books directory
+        env:
+          STRICT_CACHE: ${{ inputs.use_notebook_cache == true }}
         run: |
           echo "========== MERGING EXECUTED NOTEBOOKS =========="
           
           echo "=== Step 1: Check artifact directory ==="
           if [ ! -d "loaded-artifacts" ]; then
+            if [ "$STRICT_CACHE" = "true" ]; then
+              echo "::error::loaded-artifacts directory not found in cached mode."
+              exit 1
+            fi
             echo "::warning::loaded-artifacts directory not found. No executed notebooks to merge."
             echo "Skipping notebook merge step."
             exit 0
@@ -1891,7 +1939,6 @@ jobs:
           echo ""
           echo "=== Step 3: Merge notebooks ==="
           merged=0
-          
           # Find all .ipynb files in loaded-artifacts (handles both direct files and subdirectories)
           while IFS= read -r nb_file; do
             if [ -f "$nb_file" ]; then
@@ -1923,6 +1970,10 @@ jobs:
           echo "=== Step 4: Verify merge ==="
           echo "Notebooks merged: $merged"
           if [ $merged -eq 0 ]; then
+            if [ "$STRICT_CACHE" = "true" ]; then
+              echo "::error::No notebooks were merged in cached mode!"
+              exit 1
+            fi
             echo "::warning::No notebooks were merged!"
           fi
           echo ""
@@ -1957,6 +2008,13 @@ jobs:
             echo "ci-data branch not found"
           fi
 
+      - name: Use caller-supplied reviews.json artifact
+        if: inputs.reviews_artifact != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: ${{ inputs.reviews_artifact }}
+          path: books/_static
+
       - name: Refresh reviews.json from the reviews repo
         # The review badges are baked in at build time from _static/reviews.json,
         # so regenerating here means every deploy ships current review states
@@ -1964,6 +2022,8 @@ jobs:
         # for months when the upstream repository_dispatch silently failed.
         # Writes to a temp file first, so a failed run never clobbers the ci-data
         # copy fetched above (which stays as the fallback).
+        # Skipped when the caller already passed a validated reviews_artifact.
+        if: inputs.reviews_artifact == ''
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.REVIEWS_REPO_TOKEN || secrets.GITHUB_TOKEN }}
@@ -1986,6 +2046,26 @@ jobs:
           else
             echo "::warning::Could not regenerate reviews.json — falling back to the ci-data copy"
           fi
+
+      - name: Require review registry in cached mode
+        if: inputs.use_notebook_cache == true
+        run: |
+          python3 << 'PYEOF'
+          import json
+          import sys
+          from pathlib import Path
+
+          p = Path("books/_static/reviews.json")
+          if not p.is_file():
+              print("::error::books/_static/reviews.json missing in cached mode")
+              sys.exit(1)
+          data = json.loads(p.read_text(encoding="utf-8"))
+          reviews = data.get("reviews") if isinstance(data, dict) else None
+          if not isinstance(reviews, dict) or not reviews:
+              print("::error::books/_static/reviews.json has no reviews in cached mode")
+              sys.exit(1)
+          print(f"Verified review registry: {len(reviews)} entries")
+          PYEOF
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:

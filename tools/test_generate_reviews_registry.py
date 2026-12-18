@@ -357,7 +357,11 @@ class CheckoutTests(unittest.TestCase):
 class PublicationTests(unittest.TestCase):
     def test_only_semantic_changes_trigger_update(self):
         old = registry.build_registry([issue(1), issue(2)], REPO)
-        new = dict(old, generated_at="later", reviews=dict(reversed(list(old["reviews"].items()))))
+        old["reviews"]["review-1"]["review_content_hash"] = "aaa"
+        new = dict(old, generated_at="later", reviews={
+            "review-2": dict(old["reviews"]["review-2"]),
+            "review-1": dict(old["reviews"]["review-1"], review_content_hash="bbb"),
+        })
         self.assertTrue(registry.semantically_equal(old, new))
         for key, value in (("version", 3), ("source", {}), ("reviews", {"review-1": {}})):
             self.assertFalse(registry.semantically_equal(old, dict(new, **{key: value})))

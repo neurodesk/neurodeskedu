@@ -1,38 +1,44 @@
 # Generate the review registry (reviews.json) from the reviews repo issues.
-# Runs on a schedule, on dispatch from the reviews repo, or manually.
+# Pulls the public issues on a schedule (or manually). When visible review data
+# changes, runs a cached book-only Pages deploy (neurodeskedu & neurodesk/edu)
+# and commits reviews.json to ci-data only after the deploy succeeds, so a failed
+# deploy automatically retries on the next scheduled run.
 
 name: Generate Review Registry
 
 on:
-  # Safety net: the repository_dispatch below is the only automatic path, and it
-  # fails silently when the sender's token loses access (the sender swallows the
-  # error). A periodic pull keeps the registry fresh even when that happens.
-  # Writes to the ci-data branch, so this no longer commits to main.
   schedule:
     - cron: '0 */6 * * *'
 
-  # Run when dispatched from the reviews repo
-  repository_dispatch:
-    types: [reviews-updated]
-
-  # Or manually
   workflow_dispatch:
     inputs:
       allow_shrink:
         description: 'Allow >20% decrease in registry entries (e.g. after bulk issue cleanup)'
         type: boolean
         default: false
+      skip_deploy:
+        description: 'Update reviews.json on ci-data without redeploying GitHub Pages'
+        type: boolean
+        default: false
+      force_deploy:
+        description: 'Redeploy GitHub Pages even if reviews.json did not change'
+        type: boolean
+        default: false
 
+# Queue rather than cancel so an in-flight deploy finishes cleanly.
 concurrency:
   group: generate-reviews
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   generate:
-    if: github.repository == 'neurodesk/neurodeskedu'
+    if: github.repository == 'neurodesk/neurodeskedu' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-22.04
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      # 'true' only when the newly generated reviews.json differs semantically from ci-data.
+      changed: ${{ steps.generate.outputs.changed }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,13 +50,19 @@ jobs:
           python-version: '3.15'
 
       - name: Generate review registry
+        id: generate
         env:
           GITHUB_TOKEN: ${{ secrets.REVIEWS_REPO_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
-          # Fetch ci-data so we compare against the same snapshot we will push from.
+          # Fetch ci-data so we compare against the last deployed snapshot.
           git fetch origin ci-data 2>/dev/null || true
+          PREV_HASH=""
           if git show-ref --verify --quiet refs/remotes/origin/ci-data; then
-            git show origin/ci-data:reviews.json > "$RUNNER_TEMP/reviews.json" 2>/dev/null || rm -f "$RUNNER_TEMP/reviews.json"
+            if git show origin/ci-data:reviews.json > "$RUNNER_TEMP/reviews.json" 2>/dev/null; then
+              PREV_HASH=$(sha256sum "$RUNNER_TEMP/reviews.json" | awk '{print $1}')
+            else
+              rm -f "$RUNNER_TEMP/reviews.json"
+            fi
           fi
           EXTRA_ARGS=""
           if [ "${{ inputs.allow_shrink }}" = "true" ]; then
@@ -60,11 +72,68 @@ jobs:
             --reviews-repo neurodesk/neurodeskedu-reviews \
             --out "$RUNNER_TEMP/reviews.json" \
             --repo-dir . --audit --guard-update $EXTRA_ARGS
+          NEW_HASH=$(sha256sum "$RUNNER_TEMP/reviews.json" | awk '{print $1}')
+          if [ "$NEW_HASH" != "$PREV_HASH" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload registry artifact
+        if: steps.generate.outputs.changed == 'true' || inputs.force_deploy == true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: reviews-registry
+          path: ${{ runner.temp }}/reviews.json
+          retention-days: 1
+
+  # Badges are baked into the HTML, so a changed registry needs a rebuild to go live
+  # on GitHub Pages (neurodeskedu and neurodesk/edu). Canonical neurodesk.org/edu is
+  # updated separately via neurodesk/neurodesk.github.io's promote-to-prod workflow.
+  # Cached mode skips notebook execution, review-branch PRs, and Zenodo DOIs.
+  deploy:
+    name: Redeploy Pages with updated badges
+    needs: generate
+    if: (needs.generate.outputs.changed == 'true' || inputs.force_deploy == true) && inputs.skip_deploy != true
+    # The called workflow inherits these. publish-pages pushes gh-pages with GITHUB_TOKEN.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/run_and_publish_notebooks.yml
+    with:
+      use_notebook_cache: true
+      reviews_artifact: reviews-registry
+    secrets: inherit
+
+  # Commit reviews.json to ci-data ONLY after deploy succeeds (or when skip_deploy is set).
+  # If deploy fails, ci-data stays at the previous snapshot so the next scheduled run retries.
+  commit-registry:
+    name: Commit reviews.json to ci-data
+    needs: [generate, deploy]
+    if: >-
+      always() &&
+      needs.generate.result == 'success' &&
+      needs.generate.outputs.changed == 'true' &&
+      (needs.deploy.result == 'success' || inputs.skip_deploy == true)
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+
+      - name: Download updated registry artifact
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: reviews-registry
+          path: ${{ runner.temp }}
 
       - name: Push reviews.json to ci-data branch
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin ci-data 2>/dev/null || true
           if git show-ref --verify --quiet refs/remotes/origin/ci-data; then
             git checkout -B ci-data origin/ci-data
           else
@@ -78,4 +147,6 @@ jobs:
             git commit -m "chore: update reviews.json"
             git pull --rebase origin ci-data 2>/dev/null || true
             git push origin ci-data
+          else
+            echo "No change to reviews.json on ci-data"
           fi
