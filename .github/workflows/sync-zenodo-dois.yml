@@ -68,7 +68,7 @@ jobs:
           python-version: '3.15'
 
       - name: Install reconciliation dependencies
-        run: python -m pip install -q pyyaml "huggingface_hub>=0.32.0"
+        run: python -m pip install -q -r .github/requirements-ci-publish.txt
 
       - name: Fetch doi-mapping.json from ci-data branch
         run: |

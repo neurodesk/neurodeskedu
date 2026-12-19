@@ -44,6 +44,7 @@ jobs:
       run: ${{ steps.check.outputs.run }}
       image: ${{ steps.image.outputs.image }}
       tag: ${{ steps.image.outputs.tag }}
+      digest: ${{ steps.image.outputs.digest }}
     steps:
       - id: check
         env:
@@ -72,36 +73,61 @@ jobs:
           OVERRIDE: ${{ inputs.image_override }}
         run: |
           PIN_FILE=.github/neurodesktop-version
+          DIGEST_FILE=.github/neurodesktop-digest
           PIN=$(tr -d '[:space:]' < "$PIN_FILE")
+          PIN_DIGEST=$([ -f "$DIGEST_FILE" ] && tr -d '[:space:]' < "$DIGEST_FILE" || echo "")
+          DIGEST=""
           if [ -n "$OVERRIDE" ]; then
-            if ! [[ "$OVERRIDE" =~ ^ghcr\.io/neurodesk/(neurodesktop|neurocommand):[A-Za-z0-9._-]+$ ]]; then
-              echo "::error::Invalid image_override '$OVERRIDE'. Must match ghcr.io/neurodesk/(neurodesktop|neurocommand):<tag>."
+            if ! [[ "$OVERRIDE" =~ ^ghcr\.io/neurodesk/(neurodesktop|neurocommand):[A-Za-z0-9._-]+(@sha256:[0-9a-f]{64})?$ ]]; then
+              echo "::error::Invalid image_override '$OVERRIDE'. Must match ghcr.io/neurodesk/(neurodesktop|neurocommand):<tag>[@sha256:<digest>]."
               exit 1
             fi
             IMAGE="$OVERRIDE"
+            if [[ "$IMAGE" == *@sha256:* ]]; then
+              DIGEST="${IMAGE#*@}"
+            fi
           else
             # Fail SOFT: if the registry lookup breaks, test the current pin instead of
             # failing the run (a hard failure here is what took CI down in September).
-            TAG=$( (
-              TOKEN=$(curl -fsS "https://ghcr.io/token?scope=repository:neurodesk/neurodesktop:pull&service=ghcr.io" \
-                | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])')
-              curl -fsS -H "Authorization: Bearer $TOKEN" "https://ghcr.io/v2/neurodesk/neurodesktop/tags/list?n=10000" \
-                | python3 -c 'import sys,json,re; t=[x for x in json.load(sys.stdin)["tags"] if re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])", x)]; print(max(t))'
-            ) 2>/dev/null ) || TAG=""
+            TOKEN=$(curl -fsS "https://ghcr.io/token?scope=repository:neurodesk/neurodesktop:pull&service=ghcr.io" \
+              | python3 -c 'import sys,json; print(json.load(sys.stdin)["token"])' 2>/dev/null) || TOKEN=""
+            TAG=""
+            if [ -n "$TOKEN" ]; then
+              TAG=$(curl -fsS -H "Authorization: Bearer $TOKEN" "https://ghcr.io/v2/neurodesk/neurodesktop/tags/list?n=10000" \
+                | python3 -c 'import sys,json,re; t=[x for x in json.load(sys.stdin)["tags"] if re.fullmatch(r"20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])", x)]; print(max(t))' 2>/dev/null) || TAG=""
+            fi
             if [ -n "$TAG" ]; then
-              IMAGE="ghcr.io/neurodesk/neurodesktop:$TAG"
+              DIGEST=$(curl -fsSI \
+                -H "Authorization: Bearer $TOKEN" \
+                -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json" \
+                "https://ghcr.io/v2/neurodesk/neurodesktop/manifests/${TAG}" 2>/dev/null \
+                | awk -F': ' 'tolower($1)=="docker-content-digest"{gsub(/\r/,"",$2); print $2; exit}') || DIGEST=""
+              if [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                IMAGE="ghcr.io/neurodesk/neurodesktop:${TAG}@${DIGEST}"
+              else
+                echo "::warning::Could not resolve digest for neurodesktop:$TAG; testing tag without digest."
+                DIGEST=""
+                IMAGE="ghcr.io/neurodesk/neurodesktop:$TAG"
+              fi
             else
               echo "::warning::Could not resolve the newest neurodesktop tag; testing the current pin ($PIN). No bump will be proposed."
-              IMAGE="ghcr.io/neurodesk/neurodesktop:$PIN"
+              if [[ "$PIN_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                IMAGE="ghcr.io/neurodesk/neurodesktop:${PIN}@${PIN_DIGEST}"
+                DIGEST="$PIN_DIGEST"
+              else
+                IMAGE="ghcr.io/neurodesk/neurodesktop:$PIN"
+              fi
             fi
           fi
           echo "Testing image: $IMAGE (current pin: $PIN)"
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
-          if [[ "$IMAGE" == ghcr.io/neurodesk/neurodesktop:* ]]; then
-            echo "tag=${IMAGE##*:}" >> "$GITHUB_OUTPUT"
+          TAG_PART="${IMAGE%@*}"
+          if [[ "$TAG_PART" == ghcr.io/neurodesk/neurodesktop:* ]]; then
+            echo "tag=${TAG_PART##*:}" >> "$GITHUB_OUTPUT"
           else
             echo "tag=" >> "$GITHUB_OUTPUT"
           fi
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
 
   # 2. Run the full corpus via the reusable workflow, in drift-check mode
   #    (force all, no cache-promote, no side effects, zero forwarded secrets).
@@ -212,10 +238,12 @@ jobs:
       - name: Open pin-bump PR
         env:
           TAG: ${{ needs.guard.outputs.tag }}
+          DIGEST: ${{ needs.guard.outputs.digest }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           F=.github/neurodesktop-version
+          D=.github/neurodesktop-digest
           PIN=$(tr -d '[:space:]' < "$F")
           if ! [[ "$TAG" =~ ^20[0-9]{2}-[0-9]{2}-[0-9]{2}$ ]]; then
             echo "Tested '$TAG' is not a dated tag; nothing to propose."; exit 0
@@ -228,11 +256,15 @@ jobs:
             echo "$BRANCH already exists; not opening a duplicate PR."; exit 0
           fi
           printf '%s\n' "$TAG" > "$F"
-          if git diff --quiet -- "$F"; then echo "::error::Pin file unchanged"; exit 1; fi
+          if [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            printf '%s\n' "$DIGEST" > "$D"
+          fi
+          if git diff --quiet -- "$F" "$D"; then echo "::error::Pin files unchanged"; exit 1; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
           git add "$F"
+          [ -f "$D" ] && git add "$D"
           git commit -m "chore: bump neurodesktop pin to $TAG"
           git push origin "$BRANCH"
           BODY="The scheduled drift check ran the full corpus on neurodesktop:$TAG and every notebook passed.

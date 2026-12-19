@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Select and validate notebooks for the CI matrix without shell interpolation."""
+"""Select and validate notebooks for the CI matrix without shell interpolation or third-party actions."""
 
 from __future__ import annotations
 
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
 SAFE_NOTEBOOK_PATH = re.compile(r"^[A-Za-z0-9._/-]+\.ipynb$")
+ZERO_SHA = "0" * 40
 
 
 def validate_notebook_path(rel_path: str, books_dir: Path) -> str:
@@ -73,6 +75,50 @@ def resolve_selector(selector: str, books_dir: Path) -> list[str]:
     return matches
 
 
+def _git_commit_exists(repo_dir: Path, rev: str) -> bool:
+    if not rev or rev == ZERO_SHA:
+        return False
+    res = subprocess.run(
+        ["git", "cat-file", "-e", f"{rev}^{{commit}}"],
+        cwd=repo_dir,
+        capture_output=True,
+    )
+    return res.returncode == 0
+
+
+def changed_notebooks_from_git(
+    repo_dir: Path,
+    books_dir: Path,
+    before_sha: str = "",
+    after_sha: str = "HEAD",
+) -> list[str]:
+    """Return validated books/-relative .ipynb paths added/copied/modified/renamed in git."""
+    head = after_sha.strip() or "HEAD"
+    base = before_sha.strip()
+
+    if base and _git_commit_exists(repo_dir, base):
+        cmd = ["git", "diff", "--diff-filter=ACMR", "-z", "--name-only", base, head, "--", "books"]
+    elif _git_commit_exists(repo_dir, f"{head}~1"):
+        cmd = ["git", "diff", "--diff-filter=ACMR", "-z", "--name-only", f"{head}~1", head, "--", "books"]
+    else:
+        cmd = ["git", "diff-tree", "--no-commit-id", "--root", "--diff-filter=ACMR", "-r", "-z", "--name-only", head, "--", "books"]
+
+    proc = subprocess.run(cmd, cwd=repo_dir, check=True, capture_output=True)
+    raw_paths = [
+        item.decode("utf-8", errors="strict")
+        for item in proc.stdout.split(b"\x00")
+        if item
+    ]
+
+    results: list[str] = []
+    for raw in raw_paths:
+        if not raw.startswith("books/") or not raw.endswith(".ipynb"):
+            continue
+        rel = raw.removeprefix("books/")
+        results.append(validate_notebook_path(rel, books_dir))
+    return results
+
+
 def select_notebooks(
     *,
     books_dir: Path,
@@ -81,18 +127,25 @@ def select_notebooks(
     force_execution: bool = False,
     notebook_selector: str = "",
     changed_files: str = "",
+    git_repo_dir: Path | None = None,
+    git_before: str = "",
+    git_after: str = "HEAD",
 ) -> list[str]:
     if drift_check or force_execution:
         candidates = discover_all_notebooks(books_dir)
     elif notebook_selector.strip():
         candidates = resolve_selector(notebook_selector, books_dir)
-    else:
+    elif changed_files.strip():
         candidates = []
         for token in changed_files.split():
             cleaned = token.strip().removeprefix("books/")
             if not cleaned:
                 continue
             candidates.append(validate_notebook_path(cleaned, books_dir))
+    elif git_repo_dir is not None:
+        candidates = changed_notebooks_from_git(git_repo_dir, books_dir, git_before, git_after)
+    else:
+        candidates = []
 
     skip_set = load_skip_list(skip_file)
     seen: set[str] = set()
@@ -106,12 +159,19 @@ def select_notebooks(
 
 
 def main() -> int:
-    books_dir = Path(os.environ.get("BOOKS_DIR", "books"))
-    skip_file = Path(os.environ.get("SKIP_FILE", ".github/skip-notebooks.txt"))
+    repo_dir = Path(os.environ.get("REPO_DIR", "."))
+    books_dir = Path(os.environ.get("BOOKS_DIR", str(repo_dir / "books")))
+    skip_file = Path(os.environ.get("SKIP_FILE", str(repo_dir / ".github/skip-notebooks.txt")))
     drift_check = os.environ.get("DRIFT_CHECK", "").lower() == "true"
     force_execution = os.environ.get("FORCE_EXECUTION", "").lower() == "true"
     notebook_selector = os.environ.get("NOTEBOOK_SELECTOR", "")
     changed_files = os.environ.get("ALL_CHANGED_FILES", "")
+    event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+    git_before = os.environ.get("GIT_BEFORE_SHA", "")
+    git_after = os.environ.get("GIT_AFTER_SHA", "HEAD")
+
+    # On manual workflow_dispatch without force/selector, run no notebooks (preserves prior behavior).
+    use_git = repo_dir if (event_name != "workflow_dispatch" and not changed_files.strip()) else None
 
     try:
         selected = select_notebooks(
@@ -121,8 +181,11 @@ def main() -> int:
             force_execution=force_execution,
             notebook_selector=notebook_selector,
             changed_files=changed_files,
+            git_repo_dir=use_git,
+            git_before=git_before,
+            git_after=git_after,
         )
-    except ValueError as exc:
+    except (ValueError, subprocess.CalledProcessError) as exc:
         print(f"::error::{exc}", file=sys.stderr)
         return 1
 

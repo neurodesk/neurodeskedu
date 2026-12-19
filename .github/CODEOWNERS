@@ -1,0 +1,10 @@
+# Require maintainer review on security-sensitive CI, build, static JS/CSS, and dependency files.
+/.github/workflows/  @stebo85
+/.github/scripts/    @stebo85
+/.github/neurodesktop-* @stebo85
+/.github/requirements-*.txt @stebo85
+/books/_static/      @stebo85
+/tools/              @stebo85
+/renovate.json       @stebo85
+/requirements*.txt   @stebo85
+/SECURITY.md         @stebo85
