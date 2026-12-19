@@ -9,3 +9,7 @@
 # Generated "Edit" links need a GitHub sign-in; verify_book.py checks them on every build.
 ^https://github\.com/neurodesk/neurodeskedu/edit/
 ^https://github\.dev/neurodesk/neurodeskedu/
+# Chronically slow/timeout-prone academic & external hosts from GitHub-hosted runners.
+^https?://osf\.io/?$
+^https://www\.fil\.ion\.ucl\.ac\.uk/spm/
+^https://www\.gnu\.org/software/gv/manual/gv\.html$

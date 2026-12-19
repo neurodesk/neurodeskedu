@@ -1,37 +1,52 @@
 # =============================================================================
 # Create Review Branch for PRs
 # =============================================================================
-# When a PR is opened targeting main, this workflow auto-creates a
-# review/pr-{N} branch and posts instructions for the reviewer.
+# When an in-repo PR is opened targeting main (or triggered manually via
+# workflow_dispatch for a fork PR), this workflow auto-creates a review/pr-{N}
+# branch and posts instructions for the reviewer.
 #
-# Security: Uses pull_request_target which runs base-branch code (safe).
-# The PR's code is NOT checked out or executed — only a branch is created.
+# Uses pull_request (guarded to same-repo PRs) + workflow_dispatch instead of
+# pull_request_target, which hits startup_failure under org Actions policy.
 # =============================================================================
 
 name: Create Review Branch
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, reopened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Pull request number to create a review branch for (e.g. fork PRs)'
+        required: true
+        type: string
 
 permissions: {}
+
+concurrency:
+  group: create-review-branch-${{ github.event.pull_request.number || inputs.pr_number }}
+  cancel-in-progress: false
 
 jobs:
   create-review-branch:
     name: Create Review Branch
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
 
       - name: Create review branch and post instructions
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUM: ${{ github.event.pull_request.number }}
+          PR_NUM: ${{ github.event.pull_request.number || inputs.pr_number }}
         run: |
           if ! [[ "$PR_NUM" =~ ^[0-9]+$ ]]; then
             echo "::error::Invalid PR number: $PR_NUM"
