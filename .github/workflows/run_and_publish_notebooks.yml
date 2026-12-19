@@ -28,6 +28,9 @@ on:
       - 'books/**/*.yml'
       - 'books/_static/**'
       - 'requirements-book.txt'
+      - '.github/requirements-ci-publish.txt'
+      - '.github/neurodesktop-version'
+      - '.github/neurodesktop-digest'
       - '.github/scripts/build_book.py'
       - '.github/scripts/install_oxipng.py'
       - '.github/scripts/test_build_book.py'
@@ -37,6 +40,7 @@ on:
       - '.github/scripts/offload_widget_volumes.py'
       - '.github/scripts/publish_to_hf.py'
       - '.github/scripts/select_notebooks.py'
+      - '.github/scripts/upload_hf_cache.py'
       - '.github/workflows/run_and_publish_notebooks.yml'
       - 'books/**/*.md'
       - 'books/**/*.png'
@@ -208,38 +212,17 @@ jobs:
           IMAGE_OVERRIDE: ${{ inputs.image_override }}
         run: |
           if [ -n "$IMAGE_OVERRIDE" ]; then
-            if ! [[ "$IMAGE_OVERRIDE" =~ ^ghcr\.io/neurodesk/(neurodesktop|neurocommand):[A-Za-z0-9._-]+$ ]]; then
-              echo "::error::Invalid image_override '$IMAGE_OVERRIDE'. Must match ghcr.io/neurodesk/(neurodesktop|neurocommand):<tag>."
+            if ! [[ "$IMAGE_OVERRIDE" =~ ^ghcr\.io/neurodesk/(neurodesktop|neurocommand):[A-Za-z0-9._-]+(@sha256:[0-9a-f]{64})?$ ]]; then
+              echo "::error::Invalid image_override '$IMAGE_OVERRIDE'. Must match ghcr.io/neurodesk/(neurodesktop|neurocommand):<tag>[@sha256:<digest>]."
               exit 1
             fi
             echo "neurodesk_image=${IMAGE_OVERRIDE}" >> "$GITHUB_OUTPUT"
           else
-            # Production default: full neurodesktop image, so CI runs the SAME environment
-            # Neurodesk users run (and catches the same errors). Executed via lean nbconvert
-            # (no Jupyter server, via the `sleep infinity` CMD override below). image_override
-            # still works for one-offs, e.g. slim py-stack benchmarking.
-            # Pinned deliberately. The old lookup fetched the version from
-            # neurodesk.github.io/data/neurodesktop.toml. That URL now 404s because the site
-            # repo was RENAMED to neurodesk.github.io-hugo (now archived) and a different,
-            # newer Astro repo took over the neurodesk.github.io name; it never had a data/
-            # directory. Broke between 2026-08-28 and 2026-09-05.
-            # Do NOT repoint at neurodesk/play (frozen at 2025-12-03) or at the archived hugo repo.
-            # Pinned so contributors' pushes are reproducible. The monthly drift check tests the
-            # newest dated neurodesktop tag instead, and if the whole corpus passes it opens a PR
-            # bumping .github/neurodesktop-version. Merge that PR to adopt the new image.
-            # Validation evidence is linked in the PR; git log on that file shows when each
-            # version was adopted.
-            # Images built from neurodesktop d518a7bd (2026-08-27) onward patch ipyniivue so each
-            # NiiVue viewer loads its code from a live JupyterLab server, which breaks the viewers
-            # on our static site. "Restore self-contained ipyniivue for the static site" undoes
-            # that before execution and "Check widgets render on the static site" fails anything
-            # that slips through. Keep both steps when bumping this pin.
-            # Previous auto-lookup kept for one-line revert:
-            #   NEURODESKTOP_VERSION=$(curl -s https://raw.githubusercontent.com/neurodesk/neurodesk.github.io/main/data/neurodesktop.toml | grep '^jupyter_neurodesk_version' | sed 's/.*= *"\(.*\)"/\1/')
-            # The pin lives in a plain (non-workflow) file, .github/neurodesktop-version, because
-            # GITHUB_TOKEN can never update workflow files (no `workflows` permission), so the
-            # scheduled drift check's auto-bump PR has to edit a plain file instead of this one.
+            # Production default: full neurodesktop image, pinned by both dated tag
+            # (.github/neurodesktop-version) and immutable manifest digest (.github/neurodesktop-digest)
+            # so pulls through the in-cluster mirror or GHCR are cryptographically verified.
             PIN_FILE=".github/neurodesktop-version"
+            DIGEST_FILE=".github/neurodesktop-digest"
             if [ ! -f "$PIN_FILE" ]; then
               echo "::error::$PIN_FILE is missing. It must contain a single dated neurodesktop tag (YYYY-MM-DD)."
               exit 1
@@ -249,11 +232,18 @@ jobs:
               echo "::error::$PIN_FILE contains '${NEURODESKTOP_VERSION}', which is not a YYYY-MM-DD dated tag."
               exit 1
             fi
-            echo "neurodesk_image=ghcr.io/neurodesk/neurodesktop:${NEURODESKTOP_VERSION}" >> $GITHUB_OUTPUT
-            # Slim py-stack default kept for one-line revert:
-            #   echo "neurodesk_image=ghcr.io/neurodesk/neurocommand:py-stack" >> $GITHUB_OUTPUT
+            if [ -f "$DIGEST_FILE" ]; then
+              NEURODESKTOP_DIGEST=$(tr -d '[:space:]' < "$DIGEST_FILE")
+              if ! [[ "$NEURODESKTOP_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                echo "::error::$DIGEST_FILE contains '${NEURODESKTOP_DIGEST}', which is not a valid sha256 digest."
+                exit 1
+              fi
+              echo "neurodesk_image=ghcr.io/neurodesk/neurodesktop:${NEURODESKTOP_VERSION}@${NEURODESKTOP_DIGEST}" >> "$GITHUB_OUTPUT"
+            else
+              echo "neurodesk_image=ghcr.io/neurodesk/neurodesktop:${NEURODESKTOP_VERSION}" >> "$GITHUB_OUTPUT"
+            fi
           fi
-          IMAGE=$(grep neurodesk_image $GITHUB_OUTPUT | cut -d= -f2)
+          IMAGE=$(grep neurodesk_image "$GITHUB_OUTPUT" | cut -d= -f2)
           # Sanity-check the tag, but FAIL SOFT: this step is the single choke point for
           # the whole pipeline, and a hard network dependency here is exactly what took CI
           # down (the old curl lookup). A genuinely bad tag still fails at the image pull.
@@ -268,14 +258,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ github.workspace }}/.cache/pip
-          key: pip-book-${{ hashFiles('requirements-book.txt', 'books/myst.yml', 'books/publishing.yml') }}
+          key: pip-book-${{ hashFiles('requirements-book.txt', '.github/requirements-ci-publish.txt', 'books/myst.yml', 'books/publishing.yml') }}
 
       - name: Install Dependencies (Warm Cache)
         env:
           PIP_CACHE_DIR: ${{ github.workspace }}/.cache/pip
         run: |
           mkdir -p "$PIP_CACHE_DIR"
-          pip install -r requirements-book.txt "huggingface_hub>=0.32.0"
+          pip install -r requirements-book.txt -r .github/requirements-ci-publish.txt
 
   # ---------------------------------------------------------------------------
   # SELECT NOTEBOOKS: Determine which notebooks to run (changed or manually selected)
@@ -292,16 +282,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-
-      - name: Find changed notebook files
-        id: find_changed
-        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
-        with:
-          path: "./books"
-          files: |
-            **/*.ipynb
-          dir_names_exclude_current_dir: "true"
 
       - name: Build notebook list for matrix
         id: list_notebooks
@@ -309,7 +291,8 @@ jobs:
           DRIFT_CHECK: ${{ inputs.drift_check }}
           FORCE_EXECUTION: ${{ inputs.force_execution }}
           NOTEBOOK_SELECTOR: ${{ inputs.notebook_selector }}
-          ALL_CHANGED_FILES: ${{ steps.find_changed.outputs.all_changed_files }}
+          GIT_BEFORE_SHA: ${{ github.event.before }}
+          GIT_AFTER_SHA: ${{ github.sha }}
         run: python3 .github/scripts/select_notebooks.py
 
   # ---------------------------------------------------------------------------
@@ -465,6 +448,7 @@ jobs:
             return 1
           }
 
+          RUN_IMAGE="$IMAGE"
           if docker image inspect "$IMAGE" >/dev/null 2>&1; then
             echo "✓ Image already exists locally"
           else
@@ -481,13 +465,13 @@ jobs:
               echo "Pulling $IMAGE (attempt ${attempt}/3)..."
               PULL_OK=false
 
-              # Try in-cluster mirror first (when USE_MIRROR=true)
+              # Try in-cluster mirror first (when USE_MIRROR=true). Preserves @sha256 digest verification.
               if [ "$USE_MIRROR" = "true" ]; then
                 MIRROR_IMAGE="${MIRROR_HOST}/${IMAGE#ghcr.io/}"
                 echo "  → Trying mirror: $MIRROR_IMAGE"
                 if docker pull "$MIRROR_IMAGE" 2>/dev/null; then
-                  docker tag "$MIRROR_IMAGE" "$IMAGE"
-                  echo "✓ Pulled from mirror, retagged as $IMAGE"
+                  RUN_IMAGE="$MIRROR_IMAGE"
+                  echo "✓ Pulled verified image from mirror: $RUN_IMAGE"
                   PULL_OK=true
                 else
                   echo "  → Mirror unavailable or miss, falling back to ghcr.io"
@@ -497,6 +481,7 @@ jobs:
               # Direct pull from ghcr.io (fallback, or primary when USE_MIRROR=false)
               if [ "$PULL_OK" = "false" ]; then
                 if docker pull "$IMAGE"; then
+                  RUN_IMAGE="$IMAGE"
                   echo "✓ Pulled $IMAGE from ghcr.io"
                   PULL_OK=true
                 fi
@@ -522,6 +507,7 @@ jobs:
               sleep $((attempt * 10))
             done
           fi
+          echo "RUN_IMAGE=${RUN_IMAGE}" >> "$GITHUB_ENV"
 
       # -------------------------------------------------------------------------
       # Docker execution with CVMFS mounted
@@ -535,6 +521,33 @@ jobs:
           echo "NOTEBOOK=$(basename -s .ipynb "$NOTEBOOK_REL")" >> "$GITHUB_ENV"
           echo "DIRNAME=$(dirname "$NOTEBOOK_REL")" >> "$GITHUB_ENV"
           echo "CONTAINER_NAME=neurodesktop-${GITHUB_RUN_ID}-${JOB_INDEX}" >> "$GITHUB_ENV"
+
+      - name: Stage trusted HF transform tooling (pre-execution, outside container)
+        if: inputs.diagnostic_mode != true && inputs.drift_check != true
+        env:
+          NOTEBOOK_REL: ${{ matrix.notebooks }}
+        run: |
+          # Stage publish_to_hf.py and pinned huggingface_hub outside $GITHUB_WORKSPACE
+          # BEFORE any notebook code runs, so the post-Pass-1 HF transform executes
+          # read-only trusted code in an unprivileged throwaway container instead of
+          # inside the notebook-writable execution container.
+          if grep -qE "ipyniivue|NiiVue" "books/$NOTEBOOK_REL" 2>/dev/null; then
+            echo "HAS_NIIVUE=true" >> "$GITHUB_ENV"
+            TRUSTED_DIR="$RUNNER_TEMP/trusted-hf"
+            mkdir -p "$TRUSTED_DIR/deps"
+            cp .github/scripts/publish_to_hf.py "$TRUSTED_DIR/publish_to_hf.py"
+            cp .github/requirements-ci-publish.txt "$TRUSTED_DIR/requirements.txt"
+            docker run --rm \
+              --user "$(id -u):$(id -g)" \
+              -v "$TRUSTED_DIR:/trusted-hf" \
+              -e HOME=/tmp \
+              "$RUN_IMAGE" \
+              /opt/conda/bin/python -m pip install --no-cache-dir -q \
+                --target /trusted-hf/deps -r /trusted-hf/requirements.txt
+            echo "Staged trusted HF transform tooling at $TRUSTED_DIR"
+          else
+            echo "HAS_NIIVUE=false" >> "$GITHUB_ENV"
+          fi
 
       - name: Start Neurodesktop container
         env:
@@ -562,7 +575,8 @@ jobs:
           esac
           # --- END ARC-SPECIFIC FLAGS ---
 
-          NEURODESKTOP_VERSION="${NEURODESK_IMAGE##*:}"
+          IMAGE_WITHOUT_DIGEST="${NEURODESK_IMAGE%@*}"
+          NEURODESKTOP_VERSION="${IMAGE_WITHOUT_DIGEST##*:}"
           sudo docker run -d --name "$CONTAINER_NAME" \
             --shm-size=1gb \
             --privileged \
@@ -581,7 +595,7 @@ jobs:
             -e GIT_COMMITTER_NAME="Neurodesk CI" \
             -e GIT_COMMITTER_EMAIL="ci@neurodesk.dev" \
             $ARC_FLAGS \
-            "$NEURODESK_IMAGE" \
+            "$RUN_IMAGE" \
             sleep infinity
           # CMD override `sleep infinity` keeps the container alive regardless of
           # image's default CMD. neurodesktop's default starts a Jupyter server
@@ -787,25 +801,12 @@ jobs:
           EOF
           '
 
-      - name: Save source notebook (pre-execution snapshot)
-        env:
-          NOTEBOOK_REL: ${{ matrix.notebooks }}
-        run: |
-          NOTEBOOK_PATH="books/$NOTEBOOK_REL"
-          # Save into the workspace so the Neurodesk container can see it via its bind
-          # mount — the upload-to-HF step runs inside the container. This path is not
-          # tracked by git and the workspace is ephemeral for the job.
-          SOURCE_DIR="$GITHUB_WORKSPACE/.ci-temp/source-notebooks"
-          mkdir -p "$SOURCE_DIR"
-          cp "$NOTEBOOK_PATH" "$SOURCE_DIR/$(basename "$NOTEBOOK_PATH")"
-          echo "Saved source snapshot: $SOURCE_DIR/$(basename "$NOTEBOOK_PATH")"
-
       - name: Try promoting cached notebook (main only)
         # Skip on drift checks and diagnostic runs: re-execute for real.
+        # Public HuggingFace dataset read — never pass write HF_TOKEN into the execution container.
         if: github.ref == 'refs/heads/main' && inputs.drift_check != true && inputs.diagnostic_mode != true
         id: promote
         env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_REPO: neurodeskorg/neurodeskedu
           NOTEBOOK_REL: ${{ matrix.notebooks }}
         run: |
@@ -813,7 +814,6 @@ jobs:
           # huggingface_hub already installed in "Install CI dependencies inside container".
           set +e
           docker exec \
-            -e HF_TOKEN="$HF_TOKEN" \
             -e HF_REPO="$HF_REPO" \
             -e NOTEBOOK_REL="$NOTEBOOK_REL" \
             "$CONTAINER_NAME" su --preserve-environment jovyan -s /bin/bash -c '
@@ -825,10 +825,10 @@ jobs:
           set -e
 
           if [ "$PROMOTE_RC" -eq 0 ]; then
-            echo "promoted=true" >> $GITHUB_OUTPUT
+            echo "promoted=true" >> "$GITHUB_OUTPUT"
             echo "Notebook promoted from cache — skipping execution"
           else
-            echo "promoted=false" >> $GITHUB_OUTPUT
+            echo "promoted=false" >> "$GITHUB_OUTPUT"
             echo "No cache match — will execute normally"
           fi
 
@@ -1038,54 +1038,77 @@ jobs:
           fi
 
       # Two-pass workflow for ipyniivue notebooks:
-      # 1. First execution (above) downloads data and generates outputs
-      # 2. Transform uploads data to HF, rewrites paths->urls, clears outputs
-      # 3. Second execution generates clean outputs with HF URLs
-      - name: Transform notebook paths to HF URLs (post-execution)
-        if: steps.promote.outputs.promoted != 'true' && inputs.diagnostic_mode != true && inputs.drift_check != true
+      # 1. First execution (above) downloads data and generates outputs with ZERO HF_TOKEN
+      # 2. Stop the privileged execution container, run publish_to_hf.py from read-only
+      #    pre-staged scripts/deps inside an unprivileged throwaway container
+      # 3. Restart execution container and run second execution with HF URLs
+      - name: Transform notebook paths to HF URLs (isolated post-execution)
+        if: steps.promote.outputs.promoted != 'true' && inputs.diagnostic_mode != true && inputs.drift_check != true && env.HAS_NIIVUE == 'true'
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_REPO: neurodeskorg/neurodeskedu
           HF_BRANCH: ${{ github.ref_name }}
           NOTEBOOK_REL: ${{ matrix.notebooks }}
         run: |
-          NOTEBOOK_PATH="books/$NOTEBOOK_REL"
+          echo "Stopping privileged execution container before HF upload..."
+          docker stop "$CONTAINER_NAME"
 
-          # Skip if notebook doesn't reference ipyniivue at all (cheap host-side grep)
-          if ! grep -qE "ipyniivue|NiiVue" "$NOTEBOOK_PATH" 2>/dev/null; then
-            echo "No ipyniivue usage in $NOTEBOOK_PATH - skipping transform"
-            echo "NEEDS_SECOND_PASS=false" >> $GITHUB_ENV
-            exit 0
-          fi
+          OUT_DIR="$RUNNER_TEMP/hf-transform"
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR"
+          WORKING_DIR="books/$(dirname "$NOTEBOOK_REL")"
 
-          echo "Found ipyniivue references - checking if paths need transformation..."
-
-          # Runs inside the Neurodesk container — keeps python off the runner host.
-          # The publish_to_hf.py script prints "Cells modified: N" — only need second
-          # pass if cells were actually changed.
-          OUTPUT=$(docker exec \
+          set +e
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/trusted-hf:/trusted-hf:ro" \
+            -v "$GITHUB_WORKSPACE:/home/jovyan/workspace" \
+            -v "$OUT_DIR:/hf-out" \
+            -w /home/jovyan/workspace \
+            -e HOME=/tmp \
+            -e PYTHONNOUSERSITE=1 \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            -e PYTHONSAFEPATH=1 \
+            -e PYTHONPATH=/trusted-hf/deps \
             -e HF_TOKEN="$HF_TOKEN" \
             -e HF_REPO="$HF_REPO" \
             -e HF_BRANCH="$HF_BRANCH" \
-            -e NOTEBOOK_REL="$NOTEBOOK_REL" \
-            "$CONTAINER_NAME" su --preserve-environment jovyan -s /bin/bash -c '
-              export PATH=/opt/conda/bin:$HOME/.local/bin:$PATH
-              cd /home/jovyan/workspace
-              NB_PATH="books/$NOTEBOOK_REL"
-              WORKING_DIR="$(dirname "$NB_PATH")"
-              python3 .github/scripts/publish_to_hf.py "$NB_PATH" --working-dir "$WORKING_DIR" --clear-outputs 2>&1
-            ') || true
-          echo "$OUTPUT"
+            "$RUN_IMAGE" \
+            /opt/conda/bin/python -s /trusted-hf/publish_to_hf.py \
+              "books/$NOTEBOOK_REL" \
+              --working-dir "$WORKING_DIR" \
+              --clear-outputs \
+              --summary-json /hf-out/summary.json
+          TRANSFORM_RC=$?
+          set -e
 
-          if echo "$OUTPUT" | grep -q "Cells modified: 0"; then
-            echo "No paths were transformed - skipping second pass"
-            echo "NEEDS_SECOND_PASS=false" >> $GITHUB_ENV
-          elif echo "$OUTPUT" | grep -q "No transformation needed"; then
-            echo "No transformation needed - skipping second pass"
-            echo "NEEDS_SECOND_PASS=false" >> $GITHUB_ENV
-          else
+          echo "Restarting execution container..."
+          docker start "$CONTAINER_NAME"
+          TARGET_UID=$(id -u)
+          ok=0
+          for i in {1..120}; do
+            CUR=$(docker exec "$CONTAINER_NAME" id -u jovyan 2>/dev/null || true)
+            if [ "$CUR" = "$TARGET_UID" ] && docker exec "$CONTAINER_NAME" su --preserve-environment jovyan -s /bin/bash -c 'test -d /cvmfs/neurodesk.ardc.edu.au/containers/modules' 2>/dev/null; then
+              ok=$((ok + 1))
+              if [ "$ok" -ge 2 ]; then break; fi
+            else
+              ok=0
+            fi
+            sleep 1
+          done
+
+          if [ "$TRANSFORM_RC" -ne 0 ]; then
+            echo "::warning::Isolated HF path transform exited with code $TRANSFORM_RC — skipping second pass"
+            echo "NEEDS_SECOND_PASS=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          if [ -f "$OUT_DIR/summary.json" ] && grep -Eq '"cells_modified"[[:space:]]*:[[:space:]]*[1-9]' "$OUT_DIR/summary.json"; then
             echo "Paths were transformed - second execution pass needed"
-            echo "NEEDS_SECOND_PASS=true" >> $GITHUB_ENV
+            echo "NEEDS_SECOND_PASS=true" >> "$GITHUB_ENV"
+          else
+            echo "No paths were transformed - skipping second pass"
+            echo "NEEDS_SECOND_PASS=false" >> "$GITHUB_ENV"
           fi
 
       - name: Second execution pass (HF URLs)
@@ -1350,128 +1373,6 @@ jobs:
           path: books/${{ matrix.notebooks }}
           retention-days: 7
 
-      - name: Upload source + executed notebooks to HuggingFace
-        if: success() && inputs.diagnostic_mode != true && inputs.drift_check != true
-        # ARC pods see ~2% transient HF network failures (cluster team-confirmed infra floor).
-        # Without this gate, one transient would fail the run-notebooks job and block publish-pages
-        # entirely — 49 successful notebooks would not deploy because of one failed upload.
-        # The publish-pages backfill step already handles missing HF entries gracefully
-        # (falls back to previous cache or un-executed source), so letting this fail soft is
-        # strictly better than blocking the entire deploy.
-        continue-on-error: true
-        env:
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          HF_REPO: neurodeskorg/neurodeskedu
-          HF_BRANCH: ${{ github.ref_name }}
-          EXECUTED_PATH: books/${{ matrix.notebooks }}
-          # Source snapshot saved into workspace so container can see it
-          SOURCE_DIR_IN_CONTAINER: /home/jovyan/workspace/.ci-temp/source-notebooks
-          NOTEBOOK_BASENAME: ${{ matrix.notebooks }}
-          HF_SOURCE_PATH: books/${{ matrix.notebooks }}
-        run: |
-          # Runs inside the Neurodesk container — keeps python off the runner host.
-          # huggingface_hub already installed in "Install CI dependencies inside container".
-          docker exec \
-            -e HF_TOKEN="$HF_TOKEN" \
-            -e HF_REPO="$HF_REPO" \
-            -e HF_BRANCH="$HF_BRANCH" \
-            -e EXECUTED_PATH="$EXECUTED_PATH" \
-            -e SOURCE_DIR="$SOURCE_DIR_IN_CONTAINER" \
-            -e NOTEBOOK_BASENAME="$NOTEBOOK_BASENAME" \
-            -e HF_SOURCE_PATH="$HF_SOURCE_PATH" \
-            "$CONTAINER_NAME" su --preserve-environment jovyan -s /bin/bash -c '
-              export PATH=/opt/conda/bin:$HOME/.local/bin:$PATH
-              cd /home/jovyan/workspace
-              python3 <<'"'"'PYEOF'"'"'
-          import hashlib
-          import os
-          import time
-          import random
-          from huggingface_hub import hf_hub_download, file_exists, upload_file, HfApi
-
-          executed_path = os.environ["EXECUTED_PATH"]
-          nb_basename = os.path.basename(os.environ["NOTEBOOK_BASENAME"])
-          source_path = os.path.join(os.environ["SOURCE_DIR"], nb_basename)
-          hf_source_path = os.environ["HF_SOURCE_PATH"]
-          # outputs/ mirror of books/ — same filename, different prefix
-          hf_outputs_path = "outputs/" + hf_source_path.removeprefix("books/")
-          hf_repo = os.environ["HF_REPO"]
-          hf_branch = os.environ.get("HF_BRANCH", "main")
-
-          api = HfApi()
-
-          # Ensure branch exists on HF
-          if hf_branch != "main":
-              refs = api.list_repo_refs(hf_repo, repo_type="dataset")
-              if hf_branch not in {b.name for b in refs.branches}:
-                  print(f"Creating HF branch {hf_branch!r} from main...")
-                  api.create_branch(hf_repo, repo_type="dataset", branch=hf_branch)
-
-          def file_exists_with_retry(repo, path, repo_type, revision, retries=3):
-              """file_exists with retry — transient network timeouts are common under concurrent pod load."""
-              for attempt in range(retries):
-                  try:
-                      return file_exists(repo, path, repo_type=repo_type, revision=revision)
-                  except Exception as e:
-                      if attempt < retries - 1:
-                          wait = 2 ** attempt + random.uniform(0, 1)
-                          print(f"  [hf] file_exists timeout (attempt {attempt+1}/{retries}), retrying in {wait:.1f}s: {e}")
-                          time.sleep(wait)
-                      else:
-                          raise
-
-          def upload_if_changed(local_path, hf_path, label):
-              """Upload file to HF if it has changed (hash comparison)."""
-              with open(local_path, "rb") as f:
-                  local_hash = hashlib.sha256(f.read()).hexdigest()[:16]
-
-              if file_exists_with_retry(hf_repo, hf_path, repo_type="dataset", revision=hf_branch):
-                  try:
-                      remote_file = hf_hub_download(hf_repo, hf_path, repo_type="dataset", revision=hf_branch)
-                      with open(remote_file, "rb") as f:
-                          remote_hash = hashlib.sha256(f.read()).hexdigest()[:16]
-                      if local_hash == remote_hash:
-                          print(f"  [{label}] Unchanged (hash: {local_hash}), skipping")
-                          return
-                      print(f"  [{label}] Changed (local: {local_hash}, remote: {remote_hash})")
-                  except Exception as e:
-                      print(f"  [{label}] Could not compare: {e}")
-
-              print(f"  [{label}] Uploading: {local_path} -> {hf_path} (branch: {hf_branch})")
-              for attempt in range(5):
-                  try:
-                      upload_file(
-                          path_or_fileobj=local_path,
-                          path_in_repo=hf_path,
-                          repo_id=hf_repo,
-                          repo_type="dataset",
-                          revision=hf_branch,
-                          commit_message=f"Update {label}: {hf_path}",
-                      )
-                      break
-                  except Exception as e:
-                      if "412" in str(e) and attempt < 4:
-                          wait = random.uniform(2, 8) * (attempt + 1)
-                          print(f"  [{label}] Conflict (attempt {attempt+1}/5), retrying in {wait:.1f}s...")
-                          time.sleep(wait)
-                      else:
-                          raise
-
-          # Upload notebook with outputs to outputs/ prefix
-          print("Uploading outputs notebook...")
-          upload_if_changed(executed_path, hf_outputs_path, "outputs")
-
-          # Upload source notebook (pre-execution snapshot for promotion comparison)
-          if os.path.exists(source_path):
-              print("Uploading source snapshot...")
-              upload_if_changed(source_path, hf_source_path, "source")
-          else:
-              print(f"WARNING: Source snapshot not found at {source_path}")
-
-          print("Done.")
-          PYEOF
-            '
-
       - name: Cleanup container
         if: always()
         run: |
@@ -1480,11 +1381,54 @@ jobs:
           docker rm "$CONTAINER_NAME" 2>/dev/null || true
 
   # ---------------------------------------------------------------------------
+  # UPLOAD HF CACHE: Isolated GitHub-hosted job that uploads executed artifacts
+  # plus trusted Git source snapshots (never runs inside notebook containers)
+  # ---------------------------------------------------------------------------
+  upload-hf-cache:
+    name: Upload Notebook Cache to HuggingFace
+    needs: [run-notebooks]
+    if: ${{ always() && (needs.run-notebooks.result == 'success' || needs.run-notebooks.result == 'failure') && inputs.diagnostic_mode != true && inputs.drift_check != true && inputs.use_notebook_cache != true }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15'
+
+      - name: Download executed notebook artifacts
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          pattern: executed-*
+          path: executed-artifacts
+
+      - name: Install pinned HF publisher dependencies
+        run: python -m pip install -q -r .github/requirements-ci-publish.txt
+
+      - name: Upload executed notebooks and clean Git source snapshots to HuggingFace
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_REPO: neurodeskorg/neurodeskedu
+          HF_BRANCH: ${{ github.ref_name }}
+        run: |
+          python3 .github/scripts/upload_hf_cache.py \
+            --artifacts-dir executed-artifacts \
+            --books-dir books \
+            --hf-repo "$HF_REPO" \
+            --hf-branch "$HF_BRANCH"
+
+  # ---------------------------------------------------------------------------
   # AUTO-PR: Create PR from review branch to main after successful CI
   # ---------------------------------------------------------------------------
   auto-pr-to-main:
     name: Create PR to main
-    needs: [run-notebooks]
+    needs: [run-notebooks, upload-hf-cache]
     if: >-
       needs.run-notebooks.result == 'success' &&
       inputs.diagnostic_mode != true &&
@@ -1598,7 +1542,7 @@ jobs:
           path: executed-artifacts
 
       - name: Install Zenodo publisher dependencies
-        run: python3 -m pip install --user pyyaml
+        run: python3 -m pip install --user -r .github/requirements-ci-publish.txt
 
       - name: Publish notebooks and tutorials to Zenodo
         env:
@@ -1824,7 +1768,7 @@ jobs:
           STRICT_CACHE: ${{ inputs.use_notebook_cache == true }}
         run: |
           echo "========== Backfilling missing notebooks from HuggingFace =========="
-          pip install -q "huggingface_hub>=0.32.0"
+          pip install -q -r .github/requirements-ci-publish.txt
 
           python3 << 'PYEOF'
           import json
@@ -2004,7 +1948,7 @@ jobs:
           HF_REPO: neurodeskorg/neurodeskedu
           HF_BRANCH: ${{ github.ref_name }}
         run: |
-          pip install -q "huggingface_hub>=0.32.0"
+          pip install -q -r .github/requirements-ci-publish.txt
           python3 .github/scripts/offload_widget_volumes.py --book books
 
       - name: Fetch doi-mapping.json and reviews.json from ci-data branch

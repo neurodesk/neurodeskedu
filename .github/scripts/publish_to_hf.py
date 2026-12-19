@@ -697,6 +697,8 @@ def main():
                         help="Clear all cell outputs after transform (for two-pass workflow)")
     parser.add_argument("--remove-patcher", action="store_true",
                         help="Remove injected patcher cell(s) and save — run after second execution")
+    parser.add_argument("--summary-json",
+                        help="Optional path to write a machine-readable JSON summary of the transform")
 
     args = parser.parse_args()
 
@@ -717,6 +719,9 @@ def main():
         print("WARNING: HF_TOKEN not set. Uploads will fail.")
 
     result = transform_notebook(args.notebook, args.working_dir, clear_outputs=args.clear_outputs)
+
+    if args.summary_json:
+        Path(args.summary_json).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
 
     if result["transformed"]:
         mode = "runtime patcher" if result.get("used_patcher") else "static rewriting"

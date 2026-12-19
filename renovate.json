@@ -19,7 +19,7 @@
   ],
   "pip_requirements": {
     "managerFilePatterns": [
-      "/(^|/)[\\w-]*requirements([-._]\\w+)?\\.(txt|pip)$/",
+      "/(^|/)[\\w-]*requirements([-._][\\w-]+)?\\.(txt|pip)$/",
       "/^requirements-[\\w-]+\\.txt$/"
     ]
   },
@@ -85,16 +85,16 @@
       "groupName": "book build"
     },
     {
-      "description": "html-manager 1.x pairs with ipywidgets 8; a major needs the widget stack checked.",
+      "description": "Require manual approval on all CDN widget script updates so SHA-384 SRI hashes in build_book.py stay in sync.",
       "matchDepNames": [
         "@jupyter-widgets/html-manager",
         "require.js"
       ],
       "groupName": "book build",
-      "matchUpdateTypes": [
-        "major"
-      ],
-      "dependencyDashboardApproval": true
+      "dependencyDashboardApproval": true,
+      "prBodyNotes": [
+        "> [!WARNING]\n> Updating `require.js` or `@jupyter-widgets/html-manager` also requires updating the matching `REQUIRE_JS_SRI` / `HTML_MANAGER_SRI` SHA-384 hash in `.github/scripts/build_book.py`."
+      ]
     },
     {
       "description": "Notebook dependencies: one PR per notebook, so CI executes exactly the notebook that changed.",

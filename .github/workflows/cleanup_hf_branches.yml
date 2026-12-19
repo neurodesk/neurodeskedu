@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
 
       - name: Install dependencies
-        run: pip install "huggingface_hub>=0.32.0"
+        run: pip install -r .github/requirements-ci-publish.txt
 
       - name: Compare GitHub and HF branches
         env:

@@ -12,6 +12,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         self.send_header("Pragma", "no-cache")
         self.send_header("Expires", "0")
+        # Match GitHub Pages CORS header so opaque sandboxed widget iframes can fetch sibling chunks.
+        self.send_header("Access-Control-Allow-Origin", "*")
         super().end_headers()
 
     def do_GET(self):
@@ -26,13 +28,18 @@ class PreviewHandler(SimpleHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--directory", type=Path, default=None,
+                        help="Optional root directory to serve (defaults to books/_build/html)")
     args = parser.parse_args()
-    root = Path(__file__).resolve().parents[2] / "books/_build/html"
-    index = root / "index.html"
-    if not index.exists():
-        parser.error("Build first: python .github/scripts/build_book.py --base-url ''")
-    if 'href="/edu/build/' in index.read_text():
-        parser.error("This build uses /edu. Rebuild locally with --base-url ''")
+    if args.directory is not None:
+        root = args.directory.resolve()
+    else:
+        root = Path(__file__).resolve().parents[2] / "books/_build/html"
+        index = root / "index.html"
+        if not index.exists():
+            parser.error("Build first: python .github/scripts/build_book.py --base-url ''")
+        if 'href="/edu/build/' in index.read_text():
+            parser.error("This build uses /edu. Rebuild locally with --base-url ''")
     handler = partial(PreviewHandler, directory=str(root))
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
         print(f"Local preview: http://localhost:{args.port}/ (caching disabled)", flush=True)

@@ -583,6 +583,15 @@ class BookBuildTests(unittest.TestCase):
         self.assertTrue(all(part.stat().st_size <= 64 for part in parts))
         page = next(folder.glob("*.html"))
         self.assertEqual(json.loads(self.widget_state(page))["state"], models)
+        iframe_html = self.notebook["cells"][1]["outputs"][0]["data"]["text/html"]
+        self.assertIn('sandbox="allow-scripts"', iframe_html)
+        self.assertNotIn("allow-same-origin", iframe_html)
+        self.assertIn("data-nd-widget=", iframe_html)
+        wrapper = page.read_text()
+        self.assertIn('if (self.origin !== "null")', wrapper)
+        self.assertIn("nd-widget-height", wrapper)
+        self.assertIn(f'integrity="{build_book.REQUIRE_JS_SRI}" crossorigin="anonymous"', wrapper)
+        self.assertIn(f'embed.integrity = "{build_book.HTML_MANAGER_SRI}"; embed.crossOrigin = "anonymous";', wrapper)
 
     def test_published_pngs_shrink_without_changing_pixels(self):
         import io

@@ -109,6 +109,11 @@ def adapt_markdown(text: str, headings: set[str]) -> str:
 WIDGET_PART_SIZE = 50 * 1024**2
 # Widget JavaScript (about 5 MB for each NiiVue viewer) is stored once per site and fetched by reference.
 ESM_REFERENCE = "nd-esm:"
+# Pinned CDN assets with Subresource Integrity (refresh hashes when bumping versions).
+REQUIRE_JS_URL = "https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.8/require.min.js"
+REQUIRE_JS_SRI = "sha384-A7Z5VMBqL+ZCqxueQhyLfuw9S6OyjVKC4SnouCwcOioYLcN1ukn0hxcsG4AuSrx/"
+HTML_MANAGER_URL = "https://cdn.jsdelivr.net/npm/@jupyter-widgets/html-manager@1.0.15/dist/embed-amd.js"
+HTML_MANAGER_SRI = "sha384-/x/n24gdFNkRW3aFeWPOJ5tgVI0ZmBOBu6UKswtJLAm6SIAzWBZUdrLEr5A9yXvL"
 
 
 def embed_widgets(notebook: dict, stage: Path, source: Path, base_url: str) -> None:
@@ -154,10 +159,15 @@ def embed_widgets(notebook: dict, stage: Path, source: Path, base_url: str) -> N
         (folder / filename).write_text(
             '<!doctype html><html><head><meta charset="utf-8"><title>Interactive notebook output</title>'
             '<style>body{margin:0}.jupyter-widgets{max-width:100%}</style></head><body>'
-            # Fit the iframe to the rendered widget; a fixed height leaves a gap under short viewers.
+            # Refuse unsandboxed top-level navigation: widget HTML must only run inside its opaque sandbox iframe.
+            '<script>if (self.origin !== "null") {'
+            'document.body.textContent = "This interactive output must be viewed inside its NeurodeskEDU page.";'
+            'throw new Error("Refused unsandboxed direct navigation");}</script>'
+            # Fit the iframe to the rendered widget via postMessage (frameElement is null under sandbox).
             '<script>new ResizeObserver(() => {const height = document.body.offsetHeight;'
-            'if (height && frameElement) frameElement.style.height = height + "px";}).observe(document.body);</script>'
-            '<script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.8/require.min.js"></script>'
+            f'if (height && window.parent !== window) window.parent.postMessage({{type: "nd-widget-height", id: {json.dumps(stem)}, height}}, "*");'
+            '}).observe(document.body);</script>'
+            f'<script src="{REQUIRE_JS_URL}" integrity="{REQUIRE_JS_SRI}" crossorigin="anonymous"></script>'
             f'<script type="{mime}">{widget_view}</script>'
             '<script>const load = path => fetch(path).then(response => {'
             'if (!response.ok) throw new Error(path + ": " + response.status); return response.text();});'
@@ -169,12 +179,13 @@ def embed_widgets(notebook: dict, stage: Path, source: Path, base_url: str) -> N
             'const state = document.createElement("script");'
             'state.type = "application/vnd.jupyter.widget-state+json"; state.textContent = JSON.stringify(data);'
             'document.body.append(state); const embed = document.createElement("script");'
-            'embed.src = "https://cdn.jsdelivr.net/npm/@jupyter-widgets/html-manager@1.0.15/dist/embed-amd.js";'
+            f'embed.src = "{HTML_MANAGER_URL}"; embed.integrity = "{HTML_MANAGER_SRI}"; embed.crossOrigin = "anonymous";'
             'document.body.append(embed);}).catch(error => {document.body.textContent = '
             '"This interactive output could not be loaded (" + error.message + ").";});</script></body></html>'
         )
         output["data"] = {"text/html": (
             f'<iframe src="{html.escape(base_url, quote=True)}/_static/widgets/{filename}" '
+            f'data-nd-widget="{stem}" sandbox="allow-scripts" '
             'title="Interactive notebook output" width="100%" height="620" loading="lazy"></iframe>'
         )}
     del notebook["metadata"]["widgets"]
@@ -630,7 +641,7 @@ def finish(stage: Path, raw: Path, output: Path, pages: list[Path], settings: di
              f"{json.dumps(settings['site_url'] + base)} + location.pathname.split('/').slice(2).join('/')"
              " + location.search + location.hash);</script>")
     launch = "".join(f'<script src="{html.escape(base, quote=True)}_static/{name}" defer></script>'
-                     for name in ("launch-menu.js", "home-button.js"))
+                     for name in ("launch-menu.js", "home-button.js", "widget-resize.js"))
     for source in pages:
         page = built / routes[source.as_posix()] / "index.html"
         text = page.read_text()

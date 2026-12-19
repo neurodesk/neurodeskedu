@@ -1,10 +1,11 @@
 """Unit tests for safe notebook matrix selection."""
 
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from select_notebooks import select_notebooks, validate_notebook_path
+from select_notebooks import ZERO_SHA, changed_notebooks_from_git, select_notebooks, validate_notebook_path
 
 
 class SelectNotebooksTests(unittest.TestCase):
@@ -77,6 +78,59 @@ class SelectNotebooksTests(unittest.TestCase):
         self.assertEqual(
             select_notebooks(books_dir=self.books, skip_file=self.skip, drift_check=True),
             expected,
+        )
+
+    def test_git_diff_handles_adds_edits_renames_deletes_and_zero_or_missing_before(self):
+        repo = self.root / "gitrepo"
+        books = repo / "books"
+        (books / "examples").mkdir(parents=True)
+
+        def git(*args):
+            return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+        git("init")
+        git("config", "user.name", "Test")
+        git("config", "user.email", "test@example.com")
+
+        (books / "examples/a.ipynb").write_text("{}", encoding="utf-8")
+        (books / "examples/b.ipynb").write_text("{}", encoding="utf-8")
+        git("add", ".")
+        git("commit", "-m", "root")
+        c1 = git("rev-parse", "HEAD")
+
+        # Root commit (no parent, zero before SHA)
+        self.assertEqual(
+            changed_notebooks_from_git(repo, books, ZERO_SHA, c1),
+            ["examples/a.ipynb", "examples/b.ipynb"],
+        )
+
+        # Modify a, rename b -> c, add d, delete nothing yet
+        (books / "examples/a.ipynb").write_text('{"v": 2}', encoding="utf-8")
+        git("mv", "books/examples/b.ipynb", "books/examples/c.ipynb")
+        (books / "examples/d.ipynb").write_text("{}", encoding="utf-8")
+        git("add", ".")
+        git("commit", "-m", "second")
+        c2 = git("rev-parse", "HEAD")
+
+        self.assertEqual(
+            changed_notebooks_from_git(repo, books, c1, c2),
+            ["examples/a.ipynb", "examples/c.ipynb", "examples/d.ipynb"],
+        )
+
+        # Delete d; deleted notebooks must be excluded
+        git("rm", "books/examples/d.ipynb")
+        git("commit", "-m", "delete d")
+        c3 = git("rev-parse", "HEAD")
+        self.assertEqual(changed_notebooks_from_git(repo, books, c2, c3), [])
+
+        # Missing / force-pushed before SHA falls back cleanly to HEAD~1..HEAD
+        (books / "examples/a.ipynb").write_text('{"v": 3}', encoding="utf-8")
+        git("add", ".")
+        git("commit", "-m", "edit a")
+        c4 = git("rev-parse", "HEAD")
+        self.assertEqual(
+            changed_notebooks_from_git(repo, books, "deadbeef" * 5, c4),
+            ["examples/a.ipynb"],
         )
 
 
