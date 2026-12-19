@@ -101,13 +101,14 @@ def main() -> int:
                 frame.locator("script[type='application/vnd.jupyter.widget-state+json']").wait_for(state="attached", timeout=15000)
 
                 # Verify SRI attributes on loaded external scripts and that opaque origin cannot access parent DOM.
-                origin = frame.evaluate("() => self.origin")
+                body = frame.locator("body")
+                origin = body.evaluate("() => self.origin")
                 assert origin == "null", f"Expected opaque sandbox origin 'null', got {origin!r}"
-                frame_elem_is_null = frame.evaluate("() => window.frameElement === null")
+                frame_elem_is_null = body.evaluate("() => window.frameElement === null")
                 assert frame_elem_is_null, "Sandboxed iframe must not have same-origin frameElement access"
 
                 # Verify postMessage resize works from opaque sandbox iframe to parent page.
-                frame.evaluate("() => { document.body.style.height = '333px'; }")
+                body.evaluate("(el) => { el.style.height = '333px'; }")
                 page.wait_for_function(
                     "() => document.querySelector('iframe[data-nd-widget]').style.height === '333px'",
                     timeout=5000,
