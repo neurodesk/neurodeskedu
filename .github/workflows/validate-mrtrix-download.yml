@@ -2,6 +2,7 @@ name: Validate MRtrix download recovery
 
 on:
   push:
+    branches: [main]
     paths:
       - '.github/scripts/test_mrtrix_download.py'
       - '.github/workflows/validate-mrtrix-download.yml'
@@ -17,6 +18,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: validate-mrtrix-download-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   download-recovery:
