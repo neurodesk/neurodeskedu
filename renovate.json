@@ -68,16 +68,6 @@
       "dependencyDashboardApproval": true
     },
     {
-      "description": "The org's reusable workflow intentionally follows main; do not pin it to a digest.",
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchDepNames": [
-        "NeuroDesk/neurodesk.github.io"
-      ],
-      "pinDigests": false
-    },
-    {
       "description": "Book build requirements.",
       "matchManagers": [
         "pip_requirements"
@@ -205,6 +195,19 @@
         "pypi"
       ],
       "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "Supply-chain guard: let new third-party GitHub Action releases age three days before proposing them.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepTypes": [
+        "action"
+      ],
+      "matchDepNames": [
+        "!NeuroDesk/neurodesk.github.io"
+      ],
+      "minimumReleaseAge": "3 days"
     }
   ],
   "customManagers": [
@@ -306,18 +309,6 @@
         "cdn\\.jsdelivr\\.net/npm/(?<depName>@jupyter-widgets/html-manager)@(?<currentValue>[^/]+)/"
       ],
       "datasourceTemplate": "npm"
-    },
-    {
-      "description": "jupyterlmod pinned by the CVMFS setup script used in CI.",
-      "customType": "regex",
-      "managerFilePatterns": [
-        "/^\\.github/scripts/setup-cvmfs\\.sh$/"
-      ],
-      "matchStrings": [
-        "jupyterlmod==(?<currentValue>\\d[^\\s\\\"'\\\\]*)"
-      ],
-      "depNameTemplate": "jupyterlmod",
-      "datasourceTemplate": "pypi"
     }
   ],
   "vulnerabilityAlerts": {

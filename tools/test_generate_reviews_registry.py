@@ -182,7 +182,12 @@ class RegistryTests(unittest.TestCase):
                 review_id="review-blessed",
                 path="examples/spoofed.ipynb",
                 association="NONE",
-                extra="doi_url: https://doi.org/10.5281/zenodo.99999\nreviewers: @fake-reviewer",
+                extra=(
+                    "doi_url: https://doi.org/10.5281/zenodo.99999\n"
+                    "reviewers: @fake-reviewer\n"
+                    "reviewed_at: 2026-01-01\n"
+                    "review_commit_sha: deadbeef"
+                ),
             ),
             "assignees": [{"login": "real-assignee"}],
         }
@@ -194,6 +199,8 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(blessed_entry["state"], "reviewed")
             self.assertNotIn("doi_url", blessed_entry)
             self.assertNotIn("source_path", blessed_entry)
+            self.assertNotIn("reviewed_at", blessed_entry)
+            self.assertNotIn("review_commit_sha", blessed_entry)
             self.assertEqual(blessed_entry["reviewers"], ["real-assignee"])
             # Trusted issue wins over untrusted issue even when untrusted has a higher-precedence label.
             self.assertEqual(reviews["review-trusted"]["state"], "queued")

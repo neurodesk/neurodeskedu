@@ -199,6 +199,60 @@ class PublishZenodoTests(unittest.TestCase):
         self.assertEqual(seen_payloads[2], expected_bytes)
         self.assertEqual(mock_sleep.call_count, 2)
 
+    def test_authorization_header_is_unredirected(self):
+        captured = []
+
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return b"{}"
+
+        def fake_urlopen(req, timeout=None):
+            captured.append(req)
+            return FakeResponse()
+
+        with patch.object(publisher.urllib.request, "urlopen", side_effect=fake_urlopen):
+            publisher.api_request(f"{self.api_url}/api/records/100", token="secret-tok")
+
+        self.assertEqual(len(captured), 1)
+        req = captured[0]
+        self.assertEqual(req.get_header("Authorization"), "Bearer secret-tok")
+        self.assertIn("Authorization", req.unredirected_hdrs)
+        self.assertNotIn("Authorization", req.headers)
+
+    def test_cli_reads_zenodo_token_from_env_and_rejects_missing_token(self):
+        base_argv = [
+            "publish-zenodo.py",
+            "--notebook-path", str(self.content),
+            "--notebook-key", self.content_key,
+            "--doi-mapping", str(self.mapping_path),
+            "--output-mapping", str(self.mapping_path),
+        ]
+        with (
+            patch.dict("os.environ", {"ZENODO_TOKEN": "env-secret"}, clear=False),
+            patch("sys.argv", base_argv),
+            patch.object(publisher, "publish_content", return_value=None) as pub,
+        ):
+            with self.assertRaises(SystemExit) as cm:
+                publisher.main()
+            self.assertEqual(cm.exception.code, 2)
+            self.assertEqual(pub.call_args.kwargs["zenodo_token"], "env-secret")
+
+        with (
+            patch.dict("os.environ", {"ZENODO_TOKEN": ""}, clear=False),
+            patch("sys.argv", base_argv),
+            patch.object(publisher, "publish_content") as pub,
+        ):
+            with self.assertRaises(SystemExit) as cm:
+                publisher.main()
+            self.assertEqual(cm.exception.code, 1)
+            pub.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

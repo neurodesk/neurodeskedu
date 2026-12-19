@@ -64,6 +64,11 @@ def frontmatter(text: str) -> tuple[dict, str]:
 
 
 def link(label: str, url: str) -> str:
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in url):
+        raise ValueError(f"Refusing URL with control characters: {url!r}")
+    parsed = urlsplit(url)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"Refusing non-HTTP(S) URL: {url!r}")
     label = re.sub(r"([\\`*_{}\[\]<>])", r"\\\1", label.replace("\n", " "))
     return f"[{label}](<{quote(url, safe=':/?#=&%+@,;~')}>)"
 

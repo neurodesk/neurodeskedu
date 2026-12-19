@@ -11,6 +11,7 @@ on:
       - '.github/scripts/install_oxipng.py'
       - '.github/scripts/*widget_volumes.py'
       - '.github/scripts/*notebook_outputs.py'
+      - '.github/scripts/*select_notebooks.py'
       - '.github/scripts/publish_to_hf.py'
       - '.github/workflows/test-book.yml'
       - '.github/workflows/run_and_publish_notebooks.yml'
@@ -27,6 +28,7 @@ on:
       - '.github/scripts/install_oxipng.py'
       - '.github/scripts/*widget_volumes.py'
       - '.github/scripts/*notebook_outputs.py'
+      - '.github/scripts/*select_notebooks.py'
       - '.github/scripts/publish_to_hf.py'
       - '.github/workflows/test-book.yml'
       - 'tools/generate_reviews_registry.py'
@@ -41,6 +43,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.15'
@@ -58,6 +62,7 @@ jobs:
       - run: python -m unittest discover -s .github/scripts -p test_merge_notebook_outputs.py -v
       - run: python -m unittest discover -s .github/scripts -p test_verify_book.py -v
       - run: python -m unittest discover -s .github/scripts -p test_promote_notebook.py -v
+      - run: python -m unittest discover -s .github/scripts -p test_select_notebooks.py -v
       - run: python -m unittest discover -s tools -p test_generate_reviews_registry.py -v
       - run: python .github/scripts/build_book.py
       - run: python .github/scripts/verify_book.py
