@@ -403,14 +403,14 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18728782",
     "website_url": "https://neurodesk.org/edu/examples/workflows/ipyniivue_ipywidgets.html",
     "concept_recid": "18728782",
-    "record_id": "23546967",
+    "record_id": "25404745",
     "content_type": "notebook",
-    "checksum": "813426be88ffaa5c6f2fc58af8c31e91",
+    "checksum": "d39297239811711ad1ef170c1314e409",
     "authors": [
       "Monika Doerig",
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2026-10-21T21:14:47Z"
+    "updated_at": "2026-12-19T04:24:47Z"
   },
   "books/examples/workflows/Magic_commands.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728786",
@@ -956,12 +956,12 @@
     "doi_url": "https://doi.org/10.5281/zenodo.24915442",
     "website_url": "https://neurodesk.org/edu/examples/structural_imaging/histo2mri.html",
     "concept_recid": "24915442",
-    "record_id": "24915443",
+    "record_id": "25404736",
     "content_type": "notebook",
-    "checksum": "419992e24055fc15a4e65c3a5581caff",
+    "checksum": "aa8790e04945dbb7fdf260d749cbb667",
     "authors": [
       "Sutatip Pittayapong"
     ],
-    "updated_at": "2026-12-07T04:40:06Z"
+    "updated_at": "2026-12-19T04:24:19Z"
   }
 }
