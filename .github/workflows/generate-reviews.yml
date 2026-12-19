@@ -30,6 +30,8 @@ concurrency:
   group: generate-reviews
   cancel-in-progress: false
 
+permissions: {}
+
 jobs:
   generate:
     if: github.repository == 'neurodesk/neurodeskedu' && github.ref == 'refs/heads/main'
@@ -44,6 +46,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -53,6 +56,7 @@ jobs:
         id: generate
         env:
           GITHUB_TOKEN: ${{ secrets.REVIEWS_REPO_TOKEN || secrets.GITHUB_TOKEN }}
+          ALLOW_SHRINK: ${{ inputs.allow_shrink }}
         run: |
           # Fetch ci-data so we compare against the last deployed snapshot.
           git fetch origin ci-data 2>/dev/null || true
@@ -65,7 +69,7 @@ jobs:
             fi
           fi
           EXTRA_ARGS=""
-          if [ "${{ inputs.allow_shrink }}" = "true" ]; then
+          if [ "$ALLOW_SHRINK" = "true" ]; then
             EXTRA_ARGS="--allow-shrink"
           fi
           python tools/generate_reviews_registry.py \
@@ -95,14 +99,18 @@ jobs:
     name: Redeploy Pages with updated badges
     needs: generate
     if: (needs.generate.outputs.changed == 'true' || inputs.force_deploy == true) && inputs.skip_deploy != true
-    # The called workflow inherits these. publish-pages pushes gh-pages with GITHUB_TOKEN.
+    # Reusable workflow caller permissions must cover the union of permissions
+    # declared by jobs in run_and_publish_notebooks.yml (even skipped ones).
     permissions:
       contents: write
+      pull-requests: write
     uses: ./.github/workflows/run_and_publish_notebooks.yml
     with:
       use_notebook_cache: true
       reviews_artifact: reviews-registry
-    secrets: inherit
+    secrets:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      EDU_DEPLOY_KEY: ${{ secrets.EDU_DEPLOY_KEY }}
 
   # Commit reviews.json to ci-data ONLY after deploy succeeds (or when skip_deploy is set).
   # If deploy fails, ci-data stays at the previous snapshot so the next scheduled run retries.

@@ -57,6 +57,8 @@ SKIP_BOOK_DIRS = {"_build", "_static", ".ipynb_checkpoints"}
 REVIEW_ID = re.compile(r"[A-Za-z0-9_-]{8,128}")
 DOI_URL = re.compile(r"https://doi\.org/10\.\d{4,9}/[^\s<>\"']+")
 GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
+ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+COMMIT_SHA = re.compile(r"[0-9a-fA-F]{7,40}")
 MAX_PAGES = 50
 
 LABEL_TO_STATE: Dict[str, str] = {
@@ -209,20 +211,20 @@ def _issue_to_entry(
 
     # Optional fields — only include when present. For untrusted issue authors
     # admitted via an editor-applied label, ignore body fields they can edit
-    # after labelling (doi_url, reviewers, source_path).
+    # after labelling (doi_url, reviewers, source_path, reviewed_at, review_commit_sha).
     if trusted:
         for key in ("doi_url", "doi"):
             if DOI_URL.fullmatch(nd.get(key, "")):
                 entry["doi_url"] = nd[key]
                 break
+        if ISO_DATE.fullmatch(nd.get("reviewed_at", "")):
+            entry["reviewed_at"] = nd["reviewed_at"]
+        for key in ("review_commit_sha", "review_sha"):
+            if COMMIT_SHA.fullmatch(nd.get(key, "")):
+                entry["review_commit_sha"] = nd[key]
+                break
     if reviewers:
         entry["reviewers"] = reviewers
-    if nd.get("reviewed_at"):
-        entry["reviewed_at"] = nd["reviewed_at"]
-    for key in ("review_commit_sha", "review_sha"):
-        if nd.get(key):
-            entry["review_commit_sha"] = nd[key]
-            break
     if not trusted:
         current = paths.get(review_id, "")
         if current:

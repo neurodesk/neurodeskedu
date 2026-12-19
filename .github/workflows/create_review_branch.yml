@@ -15,10 +15,15 @@ on:
     branches: [main]
     types: [opened, reopened]
 
+permissions: {}
+
 jobs:
   create-review-branch:
     name: Create Review Branch
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      pull-requests: write
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,11 +31,13 @@ jobs:
       - name: Create review branch and post instructions
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # PR-controlled values are passed via env (not interpolated into the
-          # run: script) so a crafted fork branch name cannot inject shell.
           PR_NUM: ${{ github.event.pull_request.number }}
-          PR_HEAD: ${{ github.event.pull_request.head.ref }}
         run: |
+          if ! [[ "$PR_NUM" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid PR number: $PR_NUM"
+            exit 1
+          fi
+
           BRANCH="review/pr-${PR_NUM}"
 
           # Check if review branch already exists
@@ -42,17 +49,44 @@ jobs:
             git push origin "$BRANCH"
           fi
 
-          # Post comment on PR with merge instructions
+          # Warn reviewers loudly if the PR modifies CI/workflows/scripts/dependencies,
+          # because pushing to a review branch executes the merged branch's workflow files.
+          SENSITIVE_FILES=$(gh pr view "$PR_NUM" --json files --jq '
+            [.files[].path | select(
+              startswith(".github/") or
+              startswith("tools/") or
+              startswith("books/_static/") or
+              test("^requirements.*\\.txt$") or
+              . == "renovate.json"
+            )] | join("\n")
+          ' 2>/dev/null || true)
+
+          SECURITY_WARNING=""
+          if [ -n "$SENSITIVE_FILES" ]; then
+            SECURITY_WARNING=$(cat <<WARN_EOF
+
+          > [!CAUTION]
+          > **Security review required before merging into \`${BRANCH}\`:** This PR modifies CI workflows, build scripts, static JS/CSS, or dependencies:
+          > \`\`\`text
+          > ${SENSITIVE_FILES}
+          > \`\`\`
+          > Pushing to \`${BRANCH}\` runs the merged workflow/script files with repository secrets. Audit every changed line above before merging into the review branch.
+          WARN_EOF
+          )
+          fi
+
+          # Post comment on PR with safe merge instructions (fetches numeric GitHub PR ref
+          # rather than interpolating the contributor-controlled head branch name).
           gh pr comment "$PR_NUM" --body "## Review Branch Created
 
-          A review branch \`${BRANCH}\` has been created for testing this PR.
+          A review branch \`${BRANCH}\` has been created for testing this PR.${SECURITY_WARNING}
 
-          **To test this PR:**
+          **To test this PR (after reviewing its diff):**
           \`\`\`bash
-          git fetch origin
-          git checkout ${BRANCH}
-          git merge origin/${PR_HEAD}
-          git push origin ${BRANCH}
+          git fetch origin "${BRANCH}" "pull/${PR_NUM}/head"
+          git checkout "${BRANCH}"
+          git merge FETCH_HEAD
+          git push origin "${BRANCH}"
           \`\`\`
 
           Once pushed, CI will automatically:

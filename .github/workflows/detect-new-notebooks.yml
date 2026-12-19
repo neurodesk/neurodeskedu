@@ -40,6 +40,8 @@ on:
         default: false
         type: boolean
 
+permissions: {}
+
 jobs:
   detect:
     # Only CI runs triggered by a push to main of this repo count, not dispatched
@@ -295,6 +297,7 @@ jobs:
         id: pr
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COUNT: ${{ steps.gate.outputs.count }}
         run: |
           BRANCH="review/auto-inject-$(date +%Y%m%d-%H%M%S)"
 
@@ -309,8 +312,6 @@ jobs:
             echo "pr_created=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-
-          COUNT="${{ steps.gate.outputs.count }}"
 
           git commit -m "Add nd_review_id to ${COUNT} new notebook(s)
 

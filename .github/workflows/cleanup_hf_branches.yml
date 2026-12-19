@@ -19,15 +19,20 @@ on:
         type: boolean
         default: true
 
+permissions:
+  contents: read
+
 jobs:
   cleanup:
     name: Prune stale HF branches
+    if: github.repository == 'neurodesk/neurodeskedu'
     runs-on: ubuntu-22.04
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0  # Need all branches for comparison
+          persist-credentials: false
 
       - name: Install dependencies
         run: pip install "huggingface_hub>=0.32.0"

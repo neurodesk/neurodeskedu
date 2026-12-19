@@ -29,11 +29,20 @@ URL_FIELDS = {"path": "url", "paired_img_path": "paired_img_url"}
 EXTENSIONS = sorted({*hf.COMPOUND_EXTENSIONS, *hf.NIIVUE_EXTENSIONS, ".BRIK"}, key=len, reverse=True)
 
 
+def sanitize_filename(name: str) -> str:
+    """Extract a safe basename so widget metadata cannot traverse HuggingFace paths."""
+    cleaned = Path(str(name).replace("\\", "/")).name.strip()
+    if not cleaned or cleaned in {".", ".."}:
+        raise ValueError(f"Invalid widget buffer filename: {name!r}")
+    return cleaned
+
+
 def split_name(name: str) -> tuple[str, str]:
+    safe_name = sanitize_filename(name)
     for ext in EXTENSIONS:
-        if name.lower().endswith(ext.lower()):
-            return name[:-len(ext)], name[-len(ext):]
-    path = Path(name)
+        if safe_name.lower().endswith(ext.lower()):
+            return safe_name[:-len(ext)], safe_name[-len(ext):]
+    path = Path(safe_name)
     return path.stem, path.suffix
 
 

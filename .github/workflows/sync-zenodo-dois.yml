@@ -41,6 +41,8 @@ on:
         type: boolean
         default: false
 
+permissions: {}
+
 jobs:
   reconcile:
     name: Reconcile notebooks and tutorials on Zenodo
@@ -70,11 +72,24 @@ jobs:
 
       - name: Fetch doi-mapping.json from ci-data branch
         run: |
-          if git fetch origin ci-data 2>/dev/null && git show origin/ci-data:doi-mapping.json > "$RUNNER_TEMP/doi-mapping.json" 2>/dev/null; then
-            echo "Loaded doi-mapping.json from ci-data branch"
+          if git ls-remote --exit-code --heads origin ci-data >/dev/null 2>&1; then
+            git fetch origin ci-data
+            if git cat-file -e origin/ci-data:doi-mapping.json 2>/dev/null; then
+              git show origin/ci-data:doi-mapping.json > "$RUNNER_TEMP/doi-mapping.json"
+              echo "Loaded doi-mapping.json from ci-data branch"
+            else
+              echo "{}" > "$RUNNER_TEMP/doi-mapping.json"
+              echo "doi-mapping.json not yet present on ci-data branch; starting with empty mapping"
+            fi
           else
-            echo "{}" > "$RUNNER_TEMP/doi-mapping.json"
-            echo "ci-data branch not found, starting with empty mapping"
+            LS_RC=$?
+            if [ "$LS_RC" -eq 2 ]; then
+              echo "{}" > "$RUNNER_TEMP/doi-mapping.json"
+              echo "ci-data branch not found, starting with empty mapping"
+            else
+              echo "::error::Failed to query origin for ci-data branch (exit code $LS_RC); refusing to risk duplicate DOIs"
+              exit "$LS_RC"
+            fi
           fi
 
       - name: Scan and publish missing or outdated Zenodo DOIs
@@ -146,8 +161,10 @@ jobs:
 
       - name: Fail if any Zenodo uploads failed
         if: steps.sync.outputs.rc != '0'
+        env:
+          SYNC_RC: ${{ steps.sync.outputs.rc }}
         run: |
-          echo "::error::Zenodo reconciliation completed with errors (exit code ${{ steps.sync.outputs.rc }}). Any successful updates were saved to ci-data."
+          echo "::error::Zenodo reconciliation completed with errors (exit code ${SYNC_RC}). Any successful updates were saved to ci-data."
           exit 1
 
   # Rebuild and publish GitHub Pages from cached notebooks whenever doi-mapping.json
@@ -160,9 +177,15 @@ jobs:
       needs.reconcile.outputs.changed == 'true' &&
       inputs.dry_run != true &&
       inputs.skip_deploy != true
+    # Reusable workflow caller permissions must cover the union of permissions
+    # declared by jobs in run_and_publish_notebooks.yml (even skipped ones).
     permissions:
       contents: write
+      pull-requests: write
     uses: ./.github/workflows/run_and_publish_notebooks.yml
     with:
       use_notebook_cache: true
-    secrets: inherit
+    secrets:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      EDU_DEPLOY_KEY: ${{ secrets.EDU_DEPLOY_KEY }}
+      REVIEWS_REPO_TOKEN: ${{ secrets.REVIEWS_REPO_TOKEN }}

@@ -826,5 +826,23 @@ class OxipngInstallerTests(unittest.TestCase):
                     self.assertEqual(list(destination.iterdir()), [installed])
 
 
+class LinkValidationTests(unittest.TestCase):
+    def test_link_rejects_non_http_and_control_char_urls(self):
+        self.assertEqual(
+            build_book.link("DOI", "https://doi.org/10.5281/zenodo.12345"),
+            "[DOI](<https://doi.org/10.5281/zenodo.12345>)",
+        )
+        for bad in (
+            "javascript:alert(1)",
+            "data:text/html,<script>alert(1)</script>",
+            "//evil.example/path",
+            "https://example.org/foo\nbar",
+            "https:///missing-host",
+        ):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    build_book.link("Label", bad)
+
+
 if __name__ == "__main__":
     unittest.main()

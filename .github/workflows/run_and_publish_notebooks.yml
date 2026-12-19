@@ -36,6 +36,7 @@ on:
       - '.github/scripts/notebook_metadata.py'
       - '.github/scripts/offload_widget_volumes.py'
       - '.github/scripts/publish_to_hf.py'
+      - '.github/scripts/select_notebooks.py'
       - '.github/workflows/run_and_publish_notebooks.yml'
       - 'books/**/*.md'
       - 'books/**/*.png'
@@ -105,6 +106,15 @@ on:
         required: false
         type: string
         default: ''
+    secrets:
+      HF_TOKEN:
+        required: false
+      ZENODO_TOKEN:
+        required: false
+      EDU_DEPLOY_KEY:
+        required: false
+      REVIEWS_REPO_TOKEN:
+        required: false
 
 # =============================================================================
 # CONCURRENCY (disabled to allow multiple runs)
@@ -112,6 +122,8 @@ on:
 # concurrency:
 #   group: ${{ github.workflow }}-${{ github.ref }}
 #   cancel-in-progress: false
+
+permissions: {}
 
 # =============================================================================
 # JOBS
@@ -125,6 +137,8 @@ jobs:
     name: Setup Environment
     if: inputs.use_notebook_cache != true
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
     outputs:
       heavy_notebooks: ${{ steps.select_runner.outputs.heavy_notebooks }}
       runner: ${{ steps.select_runner.outputs.runner }}
@@ -133,6 +147,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Select runner
         id: select_runner
@@ -188,9 +204,15 @@ jobs:
 
       - name: Determine Neurodesk image
         id: get_image
+        env:
+          IMAGE_OVERRIDE: ${{ inputs.image_override }}
         run: |
-          if [ -n "${{ inputs.image_override }}" ]; then
-            echo "neurodesk_image=${{ inputs.image_override }}" >> $GITHUB_OUTPUT
+          if [ -n "$IMAGE_OVERRIDE" ]; then
+            if ! [[ "$IMAGE_OVERRIDE" =~ ^ghcr\.io/neurodesk/(neurodesktop|neurocommand):[A-Za-z0-9._-]+$ ]]; then
+              echo "::error::Invalid image_override '$IMAGE_OVERRIDE'. Must match ghcr.io/neurodesk/(neurodesktop|neurocommand):<tag>."
+              exit 1
+            fi
+            echo "neurodesk_image=${IMAGE_OVERRIDE}" >> "$GITHUB_OUTPUT"
           else
             # Production default: full neurodesktop image, so CI runs the SAME environment
             # Neurodesk users run (and catches the same errors). Executed via lean nbconvert
@@ -252,7 +274,7 @@ jobs:
         env:
           PIP_CACHE_DIR: ${{ github.workspace }}/.cache/pip
         run: |
-          mkdir -p ${{ github.workspace }}/.cache/pip
+          mkdir -p "$PIP_CACHE_DIR"
           pip install -r requirements-book.txt "huggingface_hub>=0.32.0"
 
   # ---------------------------------------------------------------------------
@@ -262,11 +284,15 @@ jobs:
     name: Select Notebooks to Run
     if: inputs.use_notebook_cache != true
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
     outputs:
       notebook_list: ${{ steps.list_notebooks.outputs.notebook_list }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Find changed notebook files
         id: find_changed
@@ -279,78 +305,12 @@ jobs:
 
       - name: Build notebook list for matrix
         id: list_notebooks
-        run: |
-          # Determine which notebooks to run based on trigger type
-          if [ "${{ inputs.drift_check }}" = "true" ]; then
-            echo "Mode: Drift check, execute ALL notebooks"
-            changed_notebooks=$(find books -name "*.ipynb" | sed 's|^books/||')
-
-          elif [ "${{ inputs.force_execution }}" == "true" ]; then
-            echo "Mode: Force execution of ALL notebooks"
-            changed_notebooks=$(find books -name "*.ipynb" | sed 's|^books/||')
-
-          elif [ -n "${{ inputs.notebook_selector }}" ]; then
-            # Normalize input: strip common prefixes
-            search_term="${{ inputs.notebook_selector }}"
-            search_term="${search_term#neurodeskedu/}"  # Strip neurodeskedu/
-            search_term="${search_term#books/}"         # Strip books/
-
-            # Search for matching files, ensure results are .ipynb
-            echo "Searching for: ${search_term}"
-            search_name=$(basename "$search_term")
-            mapfile -t found_notebooks < <(find books -type f -name "*${search_name}*" | grep '\.ipynb$' | sed 's|^books/||')
-
-            if [ ${#found_notebooks[@]} -eq 0 ]; then
-              echo "::error::No notebook found matching: ${search_term}"
-              exit 1
-            elif [ ${#found_notebooks[@]} -gt 1 ]; then
-              echo "::error::Multiple notebooks found matching '${search_term}':"
-              printf '  - %s\n' "${found_notebooks[@]}"
-              echo "Please provide a more specific path."
-              exit 1
-            fi
-
-            notebook_path="${found_notebooks[0]}"
-            echo "Mode: Running specific notebook: ${notebook_path}"
-            changed_notebooks="${notebook_path}"
-
-          else
-            echo "Mode: Running changed notebooks only"
-            echo "Changed files: ${{ steps.find_changed.outputs.all_changed_files }}"
-            changed_notebooks=$(echo "${{ steps.find_changed.outputs.all_changed_files }}")
-          fi
-
-          # Filter out notebooks from skip list
-          if [ -f ".github/skip-notebooks.txt" ]; then
-            echo "Filtering notebooks using skip list..."
-            skip_list=$(grep -v '^#' .github/skip-notebooks.txt | grep -v '^$' || true)
-            filtered_notebooks=""
-            for nb in $changed_notebooks; do
-              skip=false
-              for skip_nb in $skip_list; do
-                if [ "$nb" = "$skip_nb" ]; then
-                  echo "  Skipping: $nb (in skip list)"
-                  skip=true
-                  break
-                fi
-              done
-              if [ "$skip" = false ]; then
-                filtered_notebooks="$filtered_notebooks $nb"
-              fi
-            done
-            changed_notebooks=$(echo "$filtered_notebooks" | xargs)
-          fi
-
-          # Build JSON array for matrix strategy
-          notebook_list='['
-          for NOTEBOOK in $(echo "${changed_notebooks}"); do
-            notebook_list+="\"${NOTEBOOK}\","
-          done
-          notebook_list=$(sed '$s/,$//' <<< $notebook_list)
-          notebook_list+=']'
-
-          echo "notebook_list=${notebook_list}"
-          echo "notebook_list=${notebook_list}" >> $GITHUB_OUTPUT
+        env:
+          DRIFT_CHECK: ${{ inputs.drift_check }}
+          FORCE_EXECUTION: ${{ inputs.force_execution }}
+          NOTEBOOK_SELECTOR: ${{ inputs.notebook_selector }}
+          ALL_CHANGED_FILES: ${{ steps.find_changed.outputs.all_changed_files }}
+        run: python3 .github/scripts/select_notebooks.py
 
   # ---------------------------------------------------------------------------
   # RUN NOTEBOOKS: Execute each changed notebook in Neurodesk container
@@ -370,6 +330,8 @@ jobs:
     # To add another notebook to the heavy list: add it to heavy_notebooks in the setup job.
     runs-on: ${{ contains(fromJson(needs.setup.outputs.heavy_notebooks), matrix.notebooks) && 'neurodesk-syd-arcrunner-neurodeskedu-heavy' || fromJson(needs.setup.outputs.runs_on) }}
     timeout-minutes: 840
+    permissions:
+      contents: read
 
     # Per branch: a newer push supersedes the same notebook's run on that branch, but a review
     # branch must not cancel main's run (the review gate would then see main's job as cancelled).
@@ -388,12 +350,14 @@ jobs:
         if: always()
         run: |
           # Fix any root-owned files from previous Docker runs
-          sudo chown -R $USER:$USER ${{ github.workspace }} 2>/dev/null || true
+          sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE" 2>/dev/null || true
           # Fix git-annex read-only files (annex sets -r--r--r-- to protect data)
-          sudo chmod -R u+w ${{ github.workspace }}/.git/annex 2>/dev/null || true
-          find ${{ github.workspace }} -name '.git' -type d -exec sudo chmod -R u+w {}/annex \; 2>/dev/null || true
+          sudo chmod -R u+w "$GITHUB_WORKSPACE/.git/annex" 2>/dev/null || true
+          find "$GITHUB_WORKSPACE" -name '.git' -type d -exec sudo chmod -R u+w {}/annex \; 2>/dev/null || true
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # NOTE: Configure runner step skipped for ARC runners (no /storage, no $USER, DinD handles Docker)
       # The main branch has this step active for GitHub-hosted / legacy self-hosted runners.
@@ -447,10 +411,10 @@ jobs:
       # Ensure Neurodesk image available
       # -------------------------------------------------------------------------
       - name: Ensure Neurodesk image available
+        env:
+          IMAGE: ${{ needs.setup.outputs.neurodesk_image }}
+          RUNNER_KIND: ${{ needs.setup.outputs.runner }}
         run: |
-          IMAGE="${{ needs.setup.outputs.neurodesk_image }}"
-          RUNNER_KIND="${{ needs.setup.outputs.runner }}"
-
           # --- IMAGE PULL STRATEGY ---
           # Mirror follows the runner selection from the setup job.
           # ARC scale sets (neurodesk-syd-arcrunner-neurodeskedu, -neurodeskedu-heavy) have the in-cluster mirror available.
@@ -564,15 +528,21 @@ jobs:
       # -------------------------------------------------------------------------
 
       - name: Set notebook environment variables
+        env:
+          NOTEBOOK_REL: ${{ matrix.notebooks }}
+          JOB_INDEX: ${{ strategy.job-index }}
         run: |
-          echo "NOTEBOOK=$(basename -s .ipynb ${{ matrix.notebooks }})" >> $GITHUB_ENV
-          echo "DIRNAME=$(dirname ${{ matrix.notebooks }})" >> $GITHUB_ENV
-          echo "CONTAINER_NAME=neurodesktop-${{ github.run_id }}-${{ strategy.job-index }}" >> $GITHUB_ENV
+          echo "NOTEBOOK=$(basename -s .ipynb "$NOTEBOOK_REL")" >> "$GITHUB_ENV"
+          echo "DIRNAME=$(dirname "$NOTEBOOK_REL")" >> "$GITHUB_ENV"
+          echo "CONTAINER_NAME=neurodesktop-${GITHUB_RUN_ID}-${JOB_INDEX}" >> "$GITHUB_ENV"
 
       - name: Start Neurodesktop container
         env:
+          # Retained (with read-only contents: read permission on this job) because R's
+          # remotes::install_github() reads GITHUB_PAT to avoid anonymous 60/hr rate limits.
           GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
           RUNNER_KIND: ${{ needs.setup.outputs.runner }}
+          NEURODESK_IMAGE: ${{ needs.setup.outputs.neurodesk_image }}
         run: |
           # CVMFS: Pod-level CSI mount, bind-mounted into container.
           # rslave propagation lets CVMFS automount events from DinD flow into the container.
@@ -592,25 +562,26 @@ jobs:
           esac
           # --- END ARC-SPECIFIC FLAGS ---
 
+          NEURODESKTOP_VERSION="${NEURODESK_IMAGE##*:}"
           sudo docker run -d --name "$CONTAINER_NAME" \
             --shm-size=1gb \
             --privileged \
             --user=root \
-            -v ${{ github.workspace }}:/home/jovyan/workspace \
-            -v ${{ env.BASE_PATH }}/tmp:/overlay-storage \
-            -v ${{ github.workspace }}/.cache/pip:/home/jovyan/.cache/pip \
+            -v "$GITHUB_WORKSPACE:/home/jovyan/workspace" \
+            -v "${BASE_PATH}/tmp:/overlay-storage" \
+            -v "$GITHUB_WORKSPACE/.cache/pip:/home/jovyan/.cache/pip" \
             -w /home/jovyan/workspace/books \
             -e NB_UID="$(id -u)" \
             -e NB_GID="$(id -g)" \
             -e GITHUB_PAT="${GITHUB_PAT}" \
             -e NOTEBOOK="${NOTEBOOK}" \
-            -e NEURODESKTOP_VERSION="$(echo '${{ needs.setup.outputs.neurodesk_image }}' | awk -F: '{print $NF}')" \
+            -e NEURODESKTOP_VERSION="${NEURODESKTOP_VERSION}" \
             -e GIT_AUTHOR_NAME="Neurodesk CI" \
             -e GIT_AUTHOR_EMAIL="ci@neurodesk.dev" \
             -e GIT_COMMITTER_NAME="Neurodesk CI" \
             -e GIT_COMMITTER_EMAIL="ci@neurodesk.dev" \
             $ARC_FLAGS \
-            ${{ needs.setup.outputs.neurodesk_image }} \
+            "$NEURODESK_IMAGE" \
             sleep infinity
           # CMD override `sleep infinity` keeps the container alive regardless of
           # image's default CMD. neurodesktop's default starts a Jupyter server
@@ -817,20 +788,21 @@ jobs:
           '
 
       - name: Save source notebook (pre-execution snapshot)
+        env:
+          NOTEBOOK_REL: ${{ matrix.notebooks }}
         run: |
-          NOTEBOOK_PATH="books/${{ matrix.notebooks }}"
+          NOTEBOOK_PATH="books/$NOTEBOOK_REL"
           # Save into the workspace so the Neurodesk container can see it via its bind
           # mount — the upload-to-HF step runs inside the container. This path is not
           # tracked by git and the workspace is ephemeral for the job.
-          SOURCE_DIR="${{ github.workspace }}/.ci-temp/source-notebooks"
+          SOURCE_DIR="$GITHUB_WORKSPACE/.ci-temp/source-notebooks"
           mkdir -p "$SOURCE_DIR"
           cp "$NOTEBOOK_PATH" "$SOURCE_DIR/$(basename "$NOTEBOOK_PATH")"
           echo "Saved source snapshot: $SOURCE_DIR/$(basename "$NOTEBOOK_PATH")"
 
       - name: Try promoting cached notebook (main only)
-        # Skip on drift checks: re-execute for real to catch upstream drift,
-        # not a cache hit that would mask it.
-        if: github.ref == 'refs/heads/main' && inputs.drift_check != true
+        # Skip on drift checks and diagnostic runs: re-execute for real.
+        if: github.ref == 'refs/heads/main' && inputs.drift_check != true && inputs.diagnostic_mode != true
         id: promote
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -902,11 +874,7 @@ jobs:
             fi
 
             echo ""
-            echo "--- 6. Network interface info ---"
-            ip addr show 2>&1 | grep -E "inet |mtu" || ifconfig 2>&1 | grep -E "inet |mtu" || echo "no ip/ifconfig"
-
-            echo ""
-            echo "--- 7. Test Apptainer/Singularity inside container ---"
+            echo "--- 6. Test Apptainer/Singularity inside container ---"
             which apptainer 2>&1 && apptainer --version 2>&1 || echo "apptainer not found"
             which singularity 2>&1 && singularity --version 2>&1 || echo "singularity not found"
 
@@ -948,10 +916,11 @@ jobs:
       - name: Execute notebook in container
         if: steps.promote.outputs.promoted != 'true'
         timeout-minutes: 780
+        env:
+          NOTEBOOK_PATH: ${{ matrix.notebooks }}
+          RUNNER_KIND: ${{ needs.setup.outputs.runner }}
         run: |
-          NOTEBOOK_PATH="${{ matrix.notebooks }}"
           NOTEBOOK=$(basename -s .ipynb "$NOTEBOOK_PATH")
-          RUNNER_KIND="${{ needs.setup.outputs.runner }}"
           run_exec_in_container() {
             docker exec -e NOTEBOOK_PATH="$NOTEBOOK_PATH" -e NOTEBOOK="$NOTEBOOK" -e RUNNER_KIND="$RUNNER_KIND" "$CONTAINER_NAME" su --preserve-environment jovyan -s /bin/bash -c '
               set -eo pipefail
@@ -1121,8 +1090,9 @@ jobs:
 
       - name: Second execution pass (HF URLs)
         if: env.NEEDS_SECOND_PASS == 'true' && steps.promote.outputs.promoted != 'true'
+        env:
+          NOTEBOOK_PATH: ${{ matrix.notebooks }}
         run: |
-          NOTEBOOK_PATH="${{ matrix.notebooks }}"
           NOTEBOOK=$(basename -s .ipynb "$NOTEBOOK_PATH")
 
           echo "=== Second execution pass with HF URLs ==="
@@ -1179,12 +1149,12 @@ jobs:
           # The notebook file is bind-mounted so either host or container can read it, but
           # running inside keeps all python on one side. GITHUB_STEP_SUMMARY is host-only,
           # so we write the summary to the workspace and append it from the host below.
-          SUMMARY_FILE="${{ github.workspace }}/nb-error-summary-${{ env.NOTEBOOK }}.md"
+          SUMMARY_FILE="$GITHUB_WORKSPACE/nb-error-summary-${NOTEBOOK}.md"
           rm -f "$SUMMARY_FILE"
           set +e
           docker exec \
             -e NOTEBOOK_REL="$NOTEBOOK_REL" \
-            -e SUMMARY_FILE_IN_CONTAINER="/home/jovyan/workspace/nb-error-summary-${{ env.NOTEBOOK }}.md" \
+            -e SUMMARY_FILE_IN_CONTAINER="/home/jovyan/workspace/nb-error-summary-${NOTEBOOK}.md" \
             "$CONTAINER_NAME" su --preserve-environment jovyan -s /bin/bash -c '
               export PATH=/opt/conda/bin:$HOME/.local/bin:$PATH
               cd /home/jovyan/workspace
@@ -1517,18 +1487,29 @@ jobs:
     needs: [run-notebooks]
     if: >-
       needs.run-notebooks.result == 'success' &&
+      inputs.diagnostic_mode != true &&
+      inputs.drift_check != true &&
       startsWith(github.ref, 'refs/heads/review/pr-')
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      pull-requests: write
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Create or update PR to main
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.ref_name }}
         run: |
-          BRANCH="${{ github.ref_name }}"
-          PR_NUM=$(echo "$BRANCH" | sed 's|review/pr-||')
+          if ! [[ "$BRANCH" =~ ^review/pr-([0-9]+)$ ]]; then
+            echo "::error::Unexpected review branch name: $BRANCH"
+            exit 1
+          fi
+          PR_NUM="${BASH_REMATCH[1]}"
 
           # Check if PR already exists from this branch to main
           EXISTING=$(gh pr list --head "$BRANCH" --base main --json number --jq '.[0].number // empty')
@@ -1568,6 +1549,8 @@ jobs:
     needs: [run-notebooks]
     if: ${{ needs.run-notebooks.result == 'success' && github.ref == 'refs/heads/main' && inputs.drift_check != true && inputs.diagnostic_mode != true }}
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     concurrency:
       group: publish-dois
       cancel-in-progress: false
@@ -1577,18 +1560,35 @@ jobs:
 
       - name: Fetch doi-mapping.json from ci-data branch
         run: |
-          if git fetch origin ci-data 2>/dev/null && git show origin/ci-data:doi-mapping.json > doi-mapping.json 2>/dev/null; then
-            echo "Loaded doi-mapping.json from ci-data branch"
+          if git ls-remote --exit-code --heads origin ci-data >/dev/null 2>&1; then
+            git fetch origin ci-data
+            if git cat-file -e origin/ci-data:doi-mapping.json 2>/dev/null; then
+              git show origin/ci-data:doi-mapping.json > doi-mapping.json
+              echo "Loaded doi-mapping.json from ci-data branch"
+            else
+              echo "{}" > doi-mapping.json
+              echo "doi-mapping.json not yet present on ci-data branch; starting with empty mapping"
+            fi
           else
-            echo "{}" > doi-mapping.json
-            echo "ci-data branch not found, starting with empty mapping"
+            LS_RC=$?
+            if [ "$LS_RC" -eq 2 ]; then
+              echo "{}" > doi-mapping.json
+              echo "ci-data branch not found, starting with empty mapping"
+            else
+              echo "::error::Failed to query origin for ci-data branch (exit code $LS_RC); refusing to risk duplicate DOIs"
+              exit "$LS_RC"
+            fi
           fi
 
       - name: Print DOI job gating context
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          RUN_RESULT: ${{ needs.run-notebooks.result }}
         run: |
-          echo "event_name=${{ github.event_name }}"
-          echo "ref=${{ github.ref }}"
-          echo "run-notebooks result=${{ needs.run-notebooks.result }}"
+          echo "event_name=$EVENT_NAME"
+          echo "ref=$REF"
+          echo "run-notebooks result=$RUN_RESULT"
 
       - name: Download all executed notebook artifacts
         continue-on-error: true
@@ -1620,7 +1620,6 @@ jobs:
               --notebook-key "$canonical_key" \
               --doi-mapping doi-mapping.json \
               --output-mapping doi-mapping.json \
-              --zenodo-token "$ZENODO_TOKEN" \
               --site-base-url "https://neurodesk.org/edu"
             rc=$?
             set -e
@@ -1646,7 +1645,14 @@ jobs:
               echo "--- Notebook: $nb_name ---"
 
               # Find the canonical key (books/...) by locating it in the repo
-              canonical=$(find books -name "$nb_name" -type f | head -1)
+              mapfile -t canonical_matches < <(find books -name "$nb_name" -type f ! -path '*/_build/*')
+              if [ "${#canonical_matches[@]}" -gt 1 ]; then
+                echo "  ::error::Ambiguous notebook artifact: $nb_name matches multiple source paths"
+                failed=$((failed + 1))
+                failed_items+=("${nb_name}")
+                continue
+              fi
+              canonical="${canonical_matches[0]:-}"
               if [ -z "$canonical" ]; then
                 echo "  Warning: no matching file in books/ for $nb_name, skipping"
                 skipped=$((skipped + 1))
@@ -1733,6 +1739,8 @@ jobs:
     needs: [run-notebooks, setup, publish-dois]
     if: ${{ always() && inputs.drift_check != true && (needs.run-notebooks.result == 'success' || needs.run-notebooks.result == 'skipped' || needs.run-notebooks.result == 'failure') }}
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     # Serialize publish jobs per branch to prevent race conditions on gh-pages. GitHub keeps
     # one pending job per group and cancels the older one, so a shared group let any branch
     # build drop a queued main deploy. Only main deploys; a newer main run includes older commits.
@@ -1745,13 +1753,14 @@ jobs:
         if: always()
         run: |
           # Fix any root-owned files from previous Docker runs
-          sudo chown -R $USER:$USER ${{ github.workspace }} 2>/dev/null || true
+          sudo chown -R "$USER:$USER" "$GITHUB_WORKSPACE" 2>/dev/null || true
           # Fix git-annex read-only files (annex sets -r--r--r-- to protect data)
-          sudo chmod -R u+w ${{ github.workspace }}/.git/annex 2>/dev/null || true
-          find ${{ github.workspace }} -name '.git' -type d -exec sudo chmod -R u+w {}/annex \; 2>/dev/null || true
+          sudo chmod -R u+w "$GITHUB_WORKSPACE/.git/annex" 2>/dev/null || true
+          find "$GITHUB_WORKSPACE" -name '.git' -type d -exec sudo chmod -R u+w {}/annex \; 2>/dev/null || true
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           # A cached rebuild (e.g. generate-reviews.yml) shares this job's concurrency group with
           # push deploys, and a newly queued job cancels the pending one. Build the branch tip,
           # not the triggering SHA, so a rebuild that displaces a queued push deploy still ships
@@ -1987,7 +1996,8 @@ jobs:
         # f-strings or temporary files are saved inside the widget state. Serve those from
         # HuggingFace too. Uploads are content-addressed, so unchanged data is never re-sent.
         # Non-fatal: a notebook whose upload fails keeps its data embedded and still renders.
-        if: inputs.diagnostic_mode != true
+        # Restricted to main because only main deploys Pages referencing these offloaded blobs.
+        if: github.ref == 'refs/heads/main' && inputs.diagnostic_mode != true
         continue-on-error: true
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}

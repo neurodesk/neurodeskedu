@@ -30,20 +30,26 @@ on:
         type: string
         default: ''
 
+permissions: {}
+
 jobs:
   # 1. First-Saturday guard: the cron fires weekly; run the corpus only on the
   #    first Saturday of the month so the cadence is effectively monthly.
   guard:
     name: First-Saturday guard
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
     outputs:
       run: ${{ steps.check.outputs.run }}
       image: ${{ steps.image.outputs.image }}
       tag: ${{ steps.image.outputs.tag }}
     steps:
       - id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "Manual dispatch; running the corpus regardless of the date."
             echo "run=true" >> "$GITHUB_OUTPUT"
           elif [ "$(date -u +%-d)" -le 7 ]; then
@@ -58,6 +64,8 @@ jobs:
       # :latest, because :latest moves: a pin must name exactly the image that was tested.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ steps.check.outputs.run == 'true' }}
+        with:
+          persist-credentials: false
       - id: image
         if: ${{ steps.check.outputs.run == 'true' }}
         env:
@@ -66,6 +74,10 @@ jobs:
           PIN_FILE=.github/neurodesktop-version
           PIN=$(tr -d '[:space:]' < "$PIN_FILE")
           if [ -n "$OVERRIDE" ]; then
+            if ! [[ "$OVERRIDE" =~ ^ghcr\.io/neurodesk/(neurodesktop|neurocommand):[A-Za-z0-9._-]+$ ]]; then
+              echo "::error::Invalid image_override '$OVERRIDE'. Must match ghcr.io/neurodesk/(neurodesktop|neurocommand):<tag>."
+              exit 1
+            fi
             IMAGE="$OVERRIDE"
           else
             # Fail SOFT: if the registry lookup breaks, test the current pin instead of
@@ -85,14 +97,23 @@ jobs:
           fi
           echo "Testing image: $IMAGE (current pin: $PIN)"
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
-          echo "tag=${IMAGE##*:}" >> "$GITHUB_OUTPUT"
+          if [[ "$IMAGE" == ghcr.io/neurodesk/neurodesktop:* ]]; then
+            echo "tag=${IMAGE##*:}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=" >> "$GITHUB_OUTPUT"
+          fi
 
   # 2. Run the full corpus via the reusable workflow, in drift-check mode
-  #    (force all, no cache-promote, no side effects).
+  #    (force all, no cache-promote, no side effects, zero forwarded secrets).
   corpus:
     name: Corpus
     needs: guard
     if: ${{ needs.guard.outputs.run == 'true' }}
+    # Caller permissions must satisfy the union of called jobs; run-notebooks
+    # itself downgrades to contents: read and all write jobs are skipped in drift mode.
+    permissions:
+      contents: write
+      pull-requests: write
     uses: ./.github/workflows/run_and_publish_notebooks.yml
     with:
       drift_check: true
@@ -100,7 +121,6 @@ jobs:
       # not the pinned one. Pushes stay pinned for reproducibility; this monthly run is
       # what catches image drift.
       image_override: ${{ needs.guard.outputs.image }}
-    secrets: inherit
 
   # 3. If anything failed, open or update a single rolling corpus-drift issue.
   report:

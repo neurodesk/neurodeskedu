@@ -130,7 +130,7 @@ def api_request(url, *, method="GET", data=None, file_path=None, files=None,
     single file upload sent as multipart/form-data. Otherwise *data* (bytes)
     is sent as the body.
     """
-    base_hdrs = {"Authorization": f"Bearer {token}"} if token else {}
+    base_hdrs = {}
     if headers:
         base_hdrs.update(headers)
 
@@ -165,6 +165,10 @@ def api_request(url, *, method="GET", data=None, file_path=None, files=None,
                     hdrs.setdefault("Content-Type", "application/json")
                 req = urllib.request.Request(url, data=data, headers=hdrs,
                                              method=method)
+
+            if token:
+                # Never forward Zenodo bearer credentials across cross-host HTTP redirects.
+                req.add_unredirected_header("Authorization", f"Bearer {token}")
 
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 resp_body = resp.read()
@@ -420,13 +424,17 @@ def main():
                         help="Path to doi-mapping.json input")
     parser.add_argument("--output-mapping", required=True,
                         help="Path to write updated doi-mapping.json")
-    parser.add_argument("--zenodo-token", required=True,
-                        help="Zenodo API token")
+    parser.add_argument("--zenodo-token", default=os.environ.get("ZENODO_TOKEN", ""),
+                        help="Zenodo API token (defaults to ZENODO_TOKEN environment variable)")
     parser.add_argument("--api-url", default="https://zenodo.org",
                         help="Zenodo API base URL (default: https://zenodo.org)")
     parser.add_argument("--site-base-url", default="https://neurodesk.org/edu",
                         help="Public base URL for published notebook/tutorial pages")
     args = parser.parse_args()
+
+    if not args.zenodo_token:
+        print("Error: Zenodo API token is required via ZENODO_TOKEN or --zenodo-token", file=sys.stderr)
+        sys.exit(1)
 
     try:
         result = publish_content(

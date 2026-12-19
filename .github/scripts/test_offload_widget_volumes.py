@@ -44,6 +44,20 @@ class OffloadTests(unittest.TestCase):
         self.assertEqual(offload(self.notebook({"m": model}), "data/x", lambda *_: self.fail("uploaded")), 0)
         self.assertEqual(model["buffers"], buffers)
 
+    def test_traversal_filenames_are_sanitized_to_basename(self):
+        nifti = {"state": {"path": {"name": "../../etc/evil.nii.gz"}, "url": None},
+                 "buffers": [{"path": ["path", "data"], "encoding": "base64", "data": encoded(b"nifti")}]}
+        uploads = []
+
+        def upload(data, path_in_repo):
+            uploads.append(path_in_repo)
+            return "https://hf.test/" + path_in_repo
+
+        self.assertEqual(offload(self.notebook({"m": nifti}), "data/examples/demo", upload), 1)
+        self.assertEqual(len(uploads), 1)
+        self.assertTrue(uploads[0].startswith("data/examples/demo/evil_"))
+        self.assertNotIn("..", uploads[0])
+
 
 if __name__ == "__main__":
     unittest.main()
