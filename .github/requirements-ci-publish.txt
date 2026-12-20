@@ -1,4 +1,4 @@
 # Pinned Python dependencies for GitHub-hosted CI publishing/maintenance jobs.
 # Managed by Renovate (pip_requirements).
 huggingface_hub==2.8.0
-PyYAML==6.0.4
+PyYAML==6.0.5
