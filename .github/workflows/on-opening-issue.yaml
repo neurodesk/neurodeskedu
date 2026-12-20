@@ -8,6 +8,6 @@ permissions: {}
 
 jobs:
   add-issue-to-project:
-    uses: NeuroDesk/neurodesk.github.io/.github/workflows/add-issue-to-project.yml@8bd16701045f0c3c829ac1d27352e62f469eaa3c # main
+    uses: NeuroDesk/neurodesk.github.io/.github/workflows/add-issue-to-project.yml@ab891469cccab77f708227af2e0a3fc480930376 # main
     secrets:
       PAT: ${{ secrets.NEURODESK_GITHUB_TOKEN_ISSUE_AUTOMATION }}
