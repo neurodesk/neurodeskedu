@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import tempfile
@@ -18,14 +19,22 @@ import build_book
 from preview_book import PreviewHandler
 
 
-def main() -> int:
+def main(executable: str | None = None) -> int:
     with tempfile.TemporaryDirectory(prefix="nd-widget-sandbox-") as tmp:
         root = Path(tmp)
         stage = root / "stage"
         static_dir = stage / "_static"
         static_dir.mkdir(parents=True)
-        resize_js = Path(__file__).resolve().parents[2] / "books/_static/widget-resize.js"
+        repo_root = Path(__file__).resolve().parents[2]
+        resize_js = repo_root / "books/_static/widget-resize.js"
         (static_dir / "widget-resize.js").write_text(resize_js.read_text(encoding="utf-8"), encoding="utf-8")
+        sw_source = repo_root / "books/_build/neurodesk-runtime/neurodesk-sw.js"
+        has_sw = sw_source.is_file()
+        if has_sw:
+            sw_text = sw_source.read_text(encoding="utf-8").replace(
+                build_book.SW_ROUTES_PLACEHOLDER, json.dumps([""]), 1
+            )
+            (stage / "neurodesk-sw.js").write_text(sw_text, encoding="utf-8")
 
         # Minimal notebook with a saved widget view + large _esm payload to exercise nd-esm: fetch + SRI + sandbox.
         esm_pad = "// " + ("x" * 1200)
@@ -85,7 +94,7 @@ def main() -> int:
 
         try:
             with sync_playwright() as pw:
-                browser = pw.chromium.launch()
+                browser = pw.chromium.launch(executable_path=executable)
                 page = browser.new_page()
                 page_errors: list[str] = []
                 console_errors: list[str] = []
@@ -118,6 +127,35 @@ def main() -> int:
                 sri_errors = [e for e in console_errors if "integrity" in e.lower() or "cors" in e.lower()]
                 assert not sri_errors, f"SRI/CORS errors detected: {sri_errors}"
 
+                # Also verify the sandboxed widget iframe keeps working under COOP/COEP cross-origin isolation
+                # once neurodesk-sw.js is active (regression test for PR #230 + PR #249 interaction).
+                if has_sw:
+                    page.evaluate(
+                        """async () => {
+                            await navigator.serviceWorker.register("/neurodesk-sw.js", { scope: "/" });
+                            await navigator.serviceWorker.ready;
+                        }"""
+                    )
+                    page.reload(wait_until="networkidle")
+                    assert page.evaluate("() => window.crossOriginIsolated") is True, "Expected crossOriginIsolated after SW reload"
+                    isolated_frame = page.locator("iframe[data-nd-widget]").content_frame
+                    isolated_frame.locator("script[type='application/vnd.jupyter.widget-state+json']").wait_for(
+                        state="attached", timeout=15000
+                    )
+                    isolated_body = isolated_frame.locator("body")
+                    assert isolated_body.evaluate("() => self.origin") == "null"
+                    isolated_body.evaluate("(el) => { el.style.height = '444px'; }")
+                    page.wait_for_function(
+                        "() => document.querySelector('iframe[data-nd-widget]').style.height === '444px'",
+                        timeout=5000,
+                    )
+                    page.evaluate(
+                        """async () => {
+                            const regs = await navigator.serviceWorker.getRegistrations();
+                            await Promise.all(regs.map((r) => r.unregister()));
+                        }"""
+                    )
+
                 # Verify direct top-level navigation to widget HTML is blocked by the origin guard.
                 direct = browser.new_page()
                 direct.goto(f"{base_url}/_static/widgets/{widget_html_file}", wait_until="domcontentloaded")
@@ -129,9 +167,12 @@ def main() -> int:
             server.shutdown()
             server.server_close()
 
-    print("Verified sandboxed widget iframe (origin='null', CORS chunk fetch, SRI, postMessage resize, direct-navigation block)")
+    print("Verified sandboxed widget iframe (origin='null', CORS chunk fetch, SRI, postMessage resize, COEP SW isolation, direct-navigation block)")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser-executable")
+    args = parser.parse_args()
+    raise SystemExit(main(args.browser_executable))

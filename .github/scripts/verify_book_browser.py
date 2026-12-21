@@ -2,7 +2,7 @@
 """Verify section lists, menus, downloads, redirects, and optional saved widgets."""
 
 import argparse
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import re
 from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
@@ -127,6 +127,86 @@ def verify(url: str, executable: str | None, widgets: bool, screenshot: str | No
             page.goto(url + "/examples/workflows/RISE_slideshow.html?check=1#test", wait_until="domcontentloaded")
             page.wait_for_url(url + "/" + target + "?check=1#test")
             print("Verified the legacy RISE redirect with its query and fragment")
+
+        # Verify interactive runtime assets, power-button visibility, sidebar navigation,
+        # and service-worker cross-origin isolation (including widget iframes and cross-origin embeds).
+        pages_manifest = page.request.get(url + "/_static/neurodesk/pages.json")
+        expect_interactive = (Path(__file__).resolve().parents[2] / "books/interactive.yml").is_file()
+        if expect_interactive:
+            assert pages_manifest.ok, "books/interactive.yml exists but _static/neurodesk/pages.json is missing"
+        if pages_manifest.ok:
+            thebe_resp = page.request.get(url + "/thebe-lite.min.js")
+            assert thebe_resp.ok and "neurodesk" in thebe_resp.text().lower(), "thebe-lite.min.js must be the Neurodesk loader"
+            sw_resp = page.request.get(url + "/neurodesk-sw.js")
+            assert sw_resp.ok and "/*__NEURODESK_ROUTES__*/" not in sw_resp.text(), "neurodesk-sw.js must have inlined routes"
+
+            # Start from the homepage (non-interactive): Workspace button stays hidden and power button absent.
+            page.goto(url + "/", wait_until="domcontentloaded")
+            expect(page.locator(".nd-workspace-button")).to_be_attached(timeout=15000)
+            expect(page.locator(".nd-workspace-button")).to_be_hidden()
+            expect(page.locator(".myst-jp-nb-toolbar-power-btn")).to_have_count(0)
+
+            # Navigate via sidebar (client-side SPA) into an interactive tutorial (PyBIDS).
+            toc = page.locator(".myst-toc:visible")
+            toc.get_by_role("link", name=re.compile("^Examples$", re.IGNORECASE)).click()
+            toc.get_by_role("link", name=re.compile("^Workflows$", re.IGNORECASE)).click()
+            toc.get_by_role("link", name=re.compile("PyBIDS", re.IGNORECASE)).click()
+            expect(page.locator(".nd-interactive")).to_be_visible(timeout=15000)
+            expect(page.locator(".myst-jp-nb-toolbar-power-btn")).to_be_visible()
+            expect(page.locator(".nd-workspace-button")).to_be_visible()
+
+            # Navigate via sidebar out to a non-interactive page: both power button and Workspace button hide.
+            toc.get_by_role("link", name=re.compile("^Structural imaging$", re.IGNORECASE)).click()
+            expect(page.locator(".nd-interactive")).to_have_count(0)
+            expect(page.locator(".nd-workspace-button")).to_be_hidden()
+            expect(page.locator(".myst-jp-nb-toolbar-power-btn")).to_have_count(0)
+
+            # Navigate back: both reappear cleanly.
+            page.go_back(wait_until="domcontentloaded")
+            expect(page.locator(".nd-interactive")).to_be_visible()
+            expect(page.locator(".myst-jp-nb-toolbar-power-btn")).to_be_visible()
+            expect(page.locator(".nd-workspace-button")).to_be_visible()
+
+            # Register the isolation service worker on an interactive page, reload to enter
+            # crossOriginIsolated mode, and verify SPA exit back to homepage marks YouTube credentialless.
+            sw_scope = urlsplit(url + "/").path
+            page.evaluate(
+                """async (scope) => {
+                    await navigator.serviceWorker.register(scope + "neurodesk-sw.js", { scope });
+                    await navigator.serviceWorker.ready;
+                }""",
+                sw_scope,
+            )
+            page.reload(wait_until="domcontentloaded")
+            assert page.evaluate("() => window.crossOriginIsolated") is True, "Expected interactive page to be crossOriginIsolated after SW reload"
+            expect(page.locator(".nd-workspace-button")).to_be_visible(timeout=15000)
+
+            # Verify page.js marks dynamically inserted cross-origin iframes credentialless while isolated.
+            page.evaluate(
+                """() => {
+                    const frame = document.createElement("iframe");
+                    frame.id = "nd-coep-test-frame";
+                    frame.src = "https://www.youtube.com/embed/BffOZcV2oaY";
+                    document.body.append(frame);
+                }"""
+            )
+            expect(page.locator("#nd-coep-test-frame")).to_have_attribute("credentialless", "", timeout=5000)
+            page.evaluate('() => document.getElementById("nd-coep-test-frame")?.remove()')
+
+            # Navigating to the homepage must NOT be cross-origin isolated (SW scopes COEP to interactive pages).
+            page.goto(url + "/", wait_until="domcontentloaded")
+            assert page.evaluate("() => window.crossOriginIsolated") is False, "Homepage must not be crossOriginIsolated"
+            expect(page.locator(".nd-workspace-button")).to_be_hidden()
+
+            # Clean up service worker registration.
+            page.evaluate(
+                """async () => {
+                    const regs = await navigator.serviceWorker.getRegistrations();
+                    await Promise.all(regs.map((r) => r.unregister()));
+                }"""
+            )
+            assert not errors, errors
+            print("Verified interactive runtime loader, power button, Workspace dock, SW isolation, and YouTube credentialless")
         browser.close()
         print("Verified launch menu, raw download, page navigation, and Back")
         if widgets:

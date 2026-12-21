@@ -76,6 +76,7 @@ python -m venv .venv-book
 source .venv-book/bin/activate
 pip install -r requirements-book.txt
 python .github/scripts/install_oxipng.py
+python .github/scripts/install_edu_runtime.py
 python .github/scripts/build_book.py --base-url ''
 python .github/scripts/verify_book.py
 python .github/scripts/preview_book.py

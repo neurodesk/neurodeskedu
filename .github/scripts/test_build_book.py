@@ -320,8 +320,11 @@ class BookBuildTests(unittest.TestCase):
 
     def test_interactive_pages_use_the_browser_kernel_and_list_static_cells(self):
         (self.book / "interactive.yml").write_text(yaml.safe_dump({"pages": {self.source.as_posix(): {
-            "host": "mne", "data": {"maxFileMB": 1},
-            "static": [{"match": "must not execute", "reason": "Needs a tool without an arm64 build."}]}}}))
+            "host": "mne", "python": "/opt/miniconda-latest/envs/mne-*/bin/python", "data": {"maxFileMB": 1},
+            "static": [
+                {"match": "must not execute", "reason": "Needs a tool without an arm64 build."},
+                {"match": "RuntimeError", "reason": "Duplicate rule matching the same cell should deduplicate."},
+            ]}}}))
         stage = self.root / "stage"
         pages, toc = discover(self.book)
         runtime_pages = prepare(self.book, stage, pages, toc, self.settings, {}, build_book.load_interactive(self.book))
@@ -333,7 +336,7 @@ class BookBuildTests(unittest.TestCase):
         self.assertIn(":class: nd-interactive", "".join(after["cells"][0]["source"]))
         digest = hashlib.sha256(b"raise RuntimeError('must not execute')").hexdigest()
         self.assertEqual(runtime_pages[self.source.as_posix()], {
-            "host": "mne", "data": {"maxFileMB": 1},
+            "host": "mne", "python": "/opt/miniconda-latest/envs/mne-*/bin/python", "data": {"maxFileMB": 1},
             "static": [{"sha256": digest, "reason": "Needs a tool without an arm64 build.",
                         "outputs": self.notebook["cells"][1]["outputs"]}]})
         # Other pages keep their kernels and get no note.
@@ -342,9 +345,53 @@ class BookBuildTests(unittest.TestCase):
         self.assertNotIn("nd-interactive", "".join(json.loads((self.root / "plain" / self.source).read_text())["cells"][0]["source"]))
         self.assertIn(".myst-jp-nb-toolbar-power-btn", Path("books/_static/review-badge.css").read_text())
 
-    def test_interactive_settings_must_name_existing_pages_and_matching_cells(self):
+    def test_interactive_static_cell_does_not_duplicate_multi_chunk_stream_outputs(self):
+        self.notebook["cells"][1]["outputs"] = [
+            {"output_type": "stream", "name": "stdout", "text": "chunk-1\n"},
+            {"output_type": "stream", "name": "stdout", "text": "chunk-2\n"},
+            {"output_type": "stream", "name": "stdout", "text": "chunk-3\n"},
+        ]
+        (self.book / self.source).write_text(json.dumps(self.notebook))
+        (self.book / "interactive.yml").write_text(yaml.safe_dump({"pages": {self.source.as_posix(): {
+            "static": [{"match": "must not execute", "reason": "Static replay test."}]}}}))
+        stage = self.root / "stage-multichunk"
+        pages, toc = discover(self.book)
+        runtime_pages = prepare(self.book, stage, pages, toc, self.settings, {}, build_book.load_interactive(self.book))
+        expected_outputs = [{"output_type": "stream", "name": "stdout", "text": "chunk-1\nchunk-2\nchunk-3\n"}]
+        staged = json.loads((stage / self.source).read_text())
+        self.assertEqual(staged["cells"][1]["outputs"], expected_outputs)
+        self.assertEqual(runtime_pages[self.source.as_posix()]["static"][0]["outputs"], expected_outputs)
+        # Verify merge_streams() itself does not mutate caller dictionaries.
+        raw_streams = [
+            {"output_type": "stream", "name": "stdout", "text": "a\n"},
+            {"output_type": "stream", "name": "stdout", "text": "b\n"},
+        ]
+        merged = build_book.merge_streams(raw_streams)
+        self.assertEqual(merged, [{"output_type": "stream", "name": "stdout", "text": "a\nb\n"}])
+        self.assertEqual(raw_streams[0]["text"], "a\n")
+
+    def test_interactive_settings_validate_schema_and_relative_data_paths(self):
         (self.book / "interactive.yml").write_text("pages:\n  examples/missing.ipynb: {}\n")
         with self.assertRaisesRegex(ValueError, "does not exist"):
+            build_book.load_interactive(self.book)
+        (self.book / "interactive.yml").write_text(yaml.safe_dump({"pages": {self.source.as_posix(): {"bogus": 1}}}))
+        with self.assertRaisesRegex(ValueError, "unknown keys"):
+            build_book.load_interactive(self.book)
+        (self.book / "interactive.yml").write_text(yaml.safe_dump({"pages": {self.source.as_posix(): {
+            "data": {"urls": {"https://example.org/a.tar.gz": "mirror/missing.tar.gz"}}}}}))
+        with self.assertRaisesRegex(ValueError, "must live under '_static/'"):
+            build_book.load_interactive(self.book)
+        (self.book / "interactive.yml").write_text(yaml.safe_dump({"pages": {self.source.as_posix(): {
+            "data": {"urls": {"https://example.org/a.tar.gz": "/_static/missing.tar.gz"}}}}}))
+        with self.assertRaisesRegex(ValueError, "without leading '/'"):
+            build_book.load_interactive(self.book)
+        (self.book / "interactive.yml").write_text(yaml.safe_dump({"pages": {self.source.as_posix(): {
+            "data": {"datalad": {"https://datasets.datalad.org/demo": {"index": "_static/mirror/demo/files.json"}}}}}}))
+        with self.assertRaisesRegex(ValueError, "missing local file"):
+            build_book.load_interactive(self.book)
+        (self.book / "interactive.yml").write_text(yaml.safe_dump({"pages": {self.source.as_posix(): {
+            "python": "/opt/envs/mne-*; rm -rf /"}}}))
+        with self.assertRaisesRegex(ValueError, "invalid python glob"):
             build_book.load_interactive(self.book)
         (self.book / "interactive.yml").write_text(yaml.safe_dump({"pages": {self.source.as_posix(): {
             "static": [{"match": "no such code", "reason": "x"}]}}}))
@@ -352,21 +399,41 @@ class BookBuildTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no code cell matches"):
             prepare(self.book, self.root / "stage", pages, toc, self.settings, {}, build_book.load_interactive(self.book))
 
-    def test_browser_runtime_replaces_thebe_lite_for_interactive_pages(self):
+    def test_browser_runtime_replaces_thebe_lite_inlines_sw_routes_and_splits_static(self):
         built = self.root / "html"
-        bundle = built / "_static/neurodesk"
-        bundle.mkdir(parents=True)
-        for name in ("thebe-lite.min.js", "neurodesk-sw.js", "edu.js"):
-            (bundle / name).write_text(f"// {name}")
+        runtime_src = self.root / "runtime-src"
+        (runtime_src / "licenses").mkdir(parents=True)
+        (runtime_src / "thebe-lite.min.js").write_text("// neurodesk thebe-lite")
+        (runtime_src / "neurodesk-sw.js").write_text("const R = /*__NEURODESK_ROUTES__*/ null;\n")
+        (runtime_src / "edu.js").write_text("// edu.js")
+        (runtime_src / "page.js").write_text("// page.js")
+        (runtime_src / "licenses/THIRD_PARTY_LICENSES.md").write_text("MIT / GPL-2.0\n")
+        (runtime_src / ".installed-sha256").write_text("abc\n")
+        (built / "_public").mkdir(parents=True)
         (built / "thebe-lite.min.js").write_text("// pyodide")
         (built / "284.thebe-lite.min.js").write_text("// pyodide chunk")
-        build_book.install_runtime(built, {self.source.as_posix(): "examples/topic/test-one/"},
-                                   {self.source.as_posix(): {"host": "neurodesktop-lite"}})
-        self.assertEqual((built / "thebe-lite.min.js").read_text(), "// thebe-lite.min.js")
-        self.assertTrue((built / "neurodesk-sw.js").exists())
+        (built / "_public/999.thebe-lite.min.js").write_text("// pyodide public chunk")
+        static_entries = [{"sha256": "deadbeef", "reason": "static", "outputs": []}]
+        build_book.install_runtime(
+            built,
+            {self.source.as_posix(): "examples/topic/test-one/"},
+            {self.source.as_posix(): {"host": "neurodesktop-lite", "static": static_entries}},
+            runtime_source=runtime_src,
+        )
+        bundle = built / "_static/neurodesk"
+        self.assertEqual((built / "thebe-lite.min.js").read_text(), "// neurodesk thebe-lite")
+        self.assertFalse((bundle / ".installed-sha256").exists())
+        self.assertTrue((bundle / "licenses/THIRD_PARTY_LICENSES.md").is_file())
+        sw = (built / "neurodesk-sw.js").read_text()
+        self.assertNotIn("/*__NEURODESK_ROUTES__*/", sw)
+        self.assertIn('["examples/topic/test-one/"]', sw)
         self.assertFalse((built / "284.thebe-lite.min.js").exists())
-        self.assertEqual(json.loads((bundle / "pages.json").read_text()),
-                         {"pages": {"examples/topic/test-one/": {"host": "neurodesktop-lite"}}})
+        self.assertFalse((built / "_public/999.thebe-lite.min.js").exists())
+        manifest = json.loads((bundle / "pages.json").read_text())
+        page_entry = manifest["pages"]["examples/topic/test-one/"]
+        self.assertNotIn("static", page_entry)
+        self.assertTrue(page_entry["staticFile"].startswith("static/"))
+        self.assertEqual(json.loads((bundle / page_entry["staticFile"]).read_text()), static_entries)
         build_book.install_runtime(built, {}, {})
         self.assertFalse(bundle.exists())
 

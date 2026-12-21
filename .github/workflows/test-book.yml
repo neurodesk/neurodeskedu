@@ -10,6 +10,8 @@ on:
       - '.github/scripts/*book*.py'
       - '.github/scripts/*promote_notebook.py'
       - '.github/scripts/install_oxipng.py'
+      - '.github/scripts/install_edu_runtime.py'
+      - '.github/scripts/test_install_edu_runtime.py'
       - '.github/scripts/*widget_volumes.py'
       - '.github/scripts/verify_widget_sandbox_browser.py'
       - '.github/scripts/*notebook_outputs.py'
@@ -30,6 +32,8 @@ on:
       - '.github/scripts/*book*.py'
       - '.github/scripts/*promote_notebook.py'
       - '.github/scripts/install_oxipng.py'
+      - '.github/scripts/install_edu_runtime.py'
+      - '.github/scripts/test_install_edu_runtime.py'
       - '.github/scripts/*widget_volumes.py'
       - '.github/scripts/verify_widget_sandbox_browser.py'
       - '.github/scripts/*notebook_outputs.py'
@@ -65,6 +69,7 @@ jobs:
           node-version: '26'
       - run: pip install -r requirements-book-browser.txt
       - run: python .github/scripts/install_oxipng.py
+      - run: python .github/scripts/install_edu_runtime.py
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
@@ -77,6 +82,7 @@ jobs:
         env:
           BOOK_INTEGRATION_TEST: '1'
         run: python -m unittest discover -s .github/scripts -p test_build_book.py -v
+      - run: python -m unittest discover -s .github/scripts -p test_install_edu_runtime.py -v
       - run: python -m unittest discover -s .github/scripts -p test_offload_widget_volumes.py -v
       - run: python -m unittest discover -s .github/scripts -p test_merge_notebook_outputs.py -v
       - run: python -m unittest discover -s .github/scripts -p test_verify_book.py -v
