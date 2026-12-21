@@ -84,9 +84,11 @@ def verify(url: str, executable: str | None, widgets: bool, screenshot: str | No
         notebook_url = url + "/" + routes[source]
         page.goto(notebook_url, wait_until="domcontentloaded")
         expect(page.locator(".nd-launch")).to_have_count(1)
+        expect(page.locator(".myst-fm-launch-button")).to_be_hidden()
         page.locator(".myst-fm-block-header .nd-launch-menu summary").click()
         launches = page.locator('.nd-launch-menu a[href*="/hub/user-redirect/git-pull?"]')
         expect(launches).to_have_count(5)
+        expect(page.locator(".nd-launch-menu .nd-launch-local")).to_have_count(0)
         expect(page.locator(".nd-launch")).to_be_hidden()
         for launch in launches.all():
             expect(launch).to_be_visible()
@@ -152,8 +154,29 @@ def verify(url: str, executable: str | None, widgets: bool, screenshot: str | No
             toc.get_by_role("link", name=re.compile("^Workflows$", re.IGNORECASE)).click()
             toc.get_by_role("link", name=re.compile("PyBIDS", re.IGNORECASE)).click()
             expect(page.locator(".nd-interactive")).to_be_visible(timeout=15000)
+            expect(page.locator(".myst-fm-launch-button")).to_be_hidden()
             expect(page.locator(".myst-jp-nb-toolbar-power-btn")).to_be_visible()
             expect(page.locator(".nd-workspace-button")).to_be_visible()
+            page.locator(".myst-fm-block-header .nd-launch-menu summary").click()
+            local_launch = page.locator(".nd-launch-menu .nd-launch-local")
+            expect(local_launch).to_be_visible()
+            expect(local_launch).to_have_text("Launch locally (in browser)")
+            page.evaluate(
+                """() => {
+                    window.__ndPowerClicked = false;
+                    const btn = document.querySelector(".myst-jp-nb-toolbar-power-btn");
+                    btn.addEventListener("click", (e) => {
+                        window.__ndPowerClicked = true;
+                        e.preventDefault();
+                        e.stopImmediatePropagation();
+                    }, { capture: true, once: true });
+                }"""
+            )
+            local_launch.click()
+            expect(page.locator(".nd-launch-menu[open]")).to_have_count(0)
+            assert page.evaluate("() => window.__ndPowerClicked") is True, (
+                "Launch locally menu item must trigger the in-browser runtime power button"
+            )
 
             # Navigate via sidebar out to a non-interactive page: both power button and Workspace button hide.
             toc.get_by_role("link", name=re.compile("^Structural imaging$", re.IGNORECASE)).click()

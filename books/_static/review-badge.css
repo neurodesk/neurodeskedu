@@ -143,16 +143,39 @@
   background: #292524;
 }
 
-.nd-launch-menu li a {
+.nd-launch-menu li a,
+.nd-launch-menu li button {
   display: block;
+  width: 100%;
   padding: 0.4rem 0.75rem;
+  border: 0;
+  background: transparent;
   color: inherit;
+  font: inherit;
+  text-align: left;
   white-space: nowrap;
   text-decoration: none;
+  cursor: pointer;
 }
 
-.nd-launch-menu li a:hover {
+.nd-launch-menu li a:hover,
+.nd-launch-menu li button:hover:not(:disabled) {
   background: rgba(225, 132, 53, 0.15);
+}
+
+.nd-launch-menu li button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.nd-launch-menu li.nd-launch-local-item {
+  border-bottom: 1px solid var(--nd-review-border);
+  margin-bottom: 0.2rem;
+  padding-bottom: 0.2rem;
+}
+
+.dark .nd-launch-menu li.nd-launch-local-item {
+  border-bottom-color: rgba(255, 255, 255, 0.12);
 }
 
 /* The header menu replaces the in-page dropdown, which stays as the fallback without JavaScript. */
@@ -193,6 +216,11 @@ article.article :not(pre) > code {
 
 .dark article.article :not(pre) > code {
   color: #b7d886;
+}
+
+/* NeurodeskEDU provides its own Launch menu (.nd-launch-menu); hide MyST's built-in rocket. */
+.myst-fm-launch-button {
+  display: none !important;
 }
 
 /* Thebe's power button starts the in-browser Neurodesk runtime (interactive.yml).
