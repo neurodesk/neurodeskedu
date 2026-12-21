@@ -15,16 +15,39 @@
     // Adding nodes before React hydrates the header would make hydration fail.
     if (!header || !Object.keys(header).some((key) => key.startsWith("__reactFiber"))) return;
     const links = [...document.querySelectorAll(".nd-launch a[href]")];
-    const key = links.map((link) => link.href).join(" ");
+    const interactive = Boolean(document.querySelector(".nd-interactive"));
+    const power = document.querySelector(".myst-jp-nb-toolbar-power-btn");
+    const running = interactive && !power
+      && Boolean(document.querySelector('button[aria-label="Run all cells"], .nd-status'));
+    const mode = interactive ? (running ? "running" : "local") : "remote";
+    const linksKey = links.map((link) => link.href).join(" ");
+    const key = `${mode}|${linksKey}`;
     let menu = header.querySelector(".nd-launch-menu");
     if (menu && menu.dataset.links === key) return;
+    const wasOpen = Boolean(menu?.open && menu.dataset.links?.slice(menu.dataset.links.indexOf("|") + 1) === linksKey);
     menu?.remove();
-    if (!links.length) return;
+    if (!links.length && !interactive) return;
     menu = document.createElement("details");
     menu.className = "nd-launch-menu";
     menu.dataset.links = key;
-    menu.innerHTML = `<summary title="Run this notebook on a Neurodesk Play server">${rocket}<span>Launch</span>`
+    menu.open = wasOpen;
+    menu.innerHTML = `<summary title="Run this notebook">${rocket}<span>Launch</span>`
       + '</summary><ul aria-label="Run this notebook"></ul>';
+    if (interactive) {
+      const item = document.createElement("li");
+      item.className = "nd-launch-local-item";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "nd-launch-local";
+      button.textContent = running ? "Running locally (in browser)" : "Launch locally (in browser)";
+      button.disabled = running;
+      button.addEventListener("click", () => {
+        menu.open = false;
+        document.querySelector(".myst-jp-nb-toolbar-power-btn")?.click();
+      });
+      item.append(button);
+      menu.lastChild.append(item);
+    }
     for (const link of links) {
       const item = document.createElement("li");
       item.append(Object.assign(document.createElement("a"), {
