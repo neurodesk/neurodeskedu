@@ -809,27 +809,27 @@
     "doi_url": "https://doi.org/10.5281/zenodo.19043245",
     "website_url": "https://neurodesk.org/edu/tutorials/phase_processing/swi.html",
     "concept_recid": "19043245",
-    "record_id": "23546970",
+    "record_id": "25468155",
     "content_type": "notebook",
-    "checksum": "98edeb4af4fbc53669ed94407af11e77",
+    "checksum": "e5931f88a6ba39877b66748800795335",
     "authors": [
       "Steffen Bollmann",
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2026-10-21T21:14:52Z"
+    "updated_at": "2026-12-21T01:32:41Z"
   },
   "books/tutorials/phase_processing/unwrapping.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.19043247",
     "website_url": "https://neurodesk.org/edu/tutorials/phase_processing/unwrapping.html",
     "concept_recid": "19043247",
-    "record_id": "23546966",
+    "record_id": "25468161",
     "content_type": "notebook",
-    "checksum": "bf07e43529f99030805834fe112696f1",
+    "checksum": "a00d7af07115e8f3601a53871f33d433",
     "authors": [
       "Steffen Bollmann",
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2026-10-21T21:14:39Z"
+    "updated_at": "2026-12-21T01:33:27Z"
   },
   "books/examples/functional_imaging/Demo_fmriprep_FEAT.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.19627256",
