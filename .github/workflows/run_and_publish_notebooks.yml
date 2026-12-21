@@ -33,6 +33,8 @@ on:
       - '.github/neurodesktop-digest'
       - '.github/scripts/build_book.py'
       - '.github/scripts/install_oxipng.py'
+      - '.github/scripts/install_edu_runtime.py'
+      - '.github/scripts/test_install_edu_runtime.py'
       - '.github/scripts/test_build_book.py'
       - '.github/scripts/*notebook_outputs.py'
       - '.github/scripts/verify_book.py'
@@ -2035,6 +2037,7 @@ jobs:
           source "$RUNNER_TEMP/book-venv/bin/activate"
           pip install -r requirements-book.txt
           python .github/scripts/install_oxipng.py
+          python .github/scripts/install_edu_runtime.py
           python .github/scripts/build_book.py --raw-books "$RUNNER_TEMP/source-books"
           python .github/scripts/verify_book.py --raw-books "$RUNNER_TEMP/source-books"
 

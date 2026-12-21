@@ -185,10 +185,176 @@ def embed_widgets(notebook: dict, stage: Path, source: Path, base_url: str) -> N
         )
         output["data"] = {"text/html": (
             f'<iframe src="{html.escape(base_url, quote=True)}/_static/widgets/{filename}" '
-            f'data-nd-widget="{stem}" sandbox="allow-scripts" '
+            f'data-nd-widget="{stem}" sandbox="allow-scripts" credentialless '
             'title="Interactive notebook output" width="100%" height="620" loading="lazy"></iframe>'
         )}
     del notebook["metadata"]["widgets"]
+
+
+# Pages whose code cells run in the reader's browser (interactive.yml). The runtime in
+# _static/neurodesk boots Linux in WebAssembly and runs the cells in Neurodesk containers
+# from CVMFS; MyST's Thebe loads it as its in-browser ("lite") kernel.
+INTERACTIVE = "interactive.yml"
+RUNTIME = Path("_static/neurodesk")
+SW_ROUTES_PLACEHOLDER = "/*__NEURODESK_ROUTES__*/ null"
+PYTHON_GLOB_PATTERN = re.compile(r"^[A-Za-z0-9._/*-]+$")
+RUNTIME_REQUIRED_FILES = (
+    "thebe-lite.min.js",
+    "neurodesk-sw.js",
+    "edu.js",
+    "page.js",
+    "licenses/THIRD_PARTY_LICENSES.md",
+)
+
+
+def _validate_relative_site_path(book: Path, target: str, context: str) -> None:
+    parsed = urlsplit(target)
+    if parsed.scheme in {"http", "https"} and parsed.netloc:
+        return
+    if parsed.scheme or target.startswith("//"):
+        raise ValueError(f"{INTERACTIVE}: {context} uses unsupported URL scheme: {target!r}")
+    if target.startswith("/"):
+        raise ValueError(f"{INTERACTIVE}: {context} must be relative to site root without leading '/': {target!r}")
+    parts = Path(target).parts
+    if not parts or ".." in parts:
+        raise ValueError(f"{INTERACTIVE}: {context} uses unsafe relative path: {target!r}")
+    if parts[0] != "_static":
+        raise ValueError(
+            f"{INTERACTIVE}: {context} must live under '_static/' to be published by MyST: {target!r}"
+        )
+    candidate = (book / target).resolve()
+    if not candidate.is_relative_to(book.resolve()) or not candidate.is_file():
+        raise ValueError(f"{INTERACTIVE}: {context} points to a missing local file: {target!r}")
+
+
+def load_interactive(book: Path) -> dict:
+    path = book / INTERACTIVE
+    if not path.exists():
+        return {}
+    raw = yaml.safe_load(path.read_text())
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{INTERACTIVE} must be a YAML mapping")
+    unknown_top = set(raw) - {"pages"}
+    if unknown_top:
+        raise ValueError(f"{INTERACTIVE}: unknown top-level keys: {sorted(unknown_top)}")
+    pages = raw.get("pages", {})
+    if pages is None:
+        return {}
+    if not isinstance(pages, dict):
+        raise ValueError(f"{INTERACTIVE}: 'pages' must be a mapping")
+    validated = {}
+    for source, page in pages.items():
+        if not isinstance(source, str) or not source.endswith(".ipynb"):
+            raise ValueError(f"{INTERACTIVE}: interactive pages must be .ipynb paths: {source!r}")
+        if not (book / source).is_file():
+            raise ValueError(f"{INTERACTIVE} lists a page that does not exist: {source}")
+        if page is None:
+            page = {}
+        if not isinstance(page, dict):
+            raise ValueError(f"{INTERACTIVE}: settings for {source} must be a mapping")
+        unknown_keys = set(page) - {"host", "python", "data", "static"}
+        if unknown_keys:
+            raise ValueError(f"{INTERACTIVE}: unknown keys for {source}: {sorted(unknown_keys)}")
+        if "host" in page and (not isinstance(page["host"], str) or not page["host"].strip()):
+            raise ValueError(f"{INTERACTIVE}: host for {source} must be a non-empty string")
+        if "python" in page:
+            py = page["python"]
+            if not isinstance(py, str) or not py.strip():
+                raise ValueError(f"{INTERACTIVE}: python for {source} must be a non-empty string")
+            if "*" in py and not PYTHON_GLOB_PATTERN.fullmatch(py):
+                raise ValueError(f"{INTERACTIVE}: invalid python glob for {source}: {py!r}")
+        if "data" in page:
+            data = page["data"]
+            if not isinstance(data, dict):
+                raise ValueError(f"{INTERACTIVE}: data for {source} must be a mapping")
+            unknown_data = set(data) - {"urls", "datalad", "maxFileMB"}
+            if unknown_data:
+                raise ValueError(f"{INTERACTIVE}: unknown data keys for {source}: {sorted(unknown_data)}")
+            if "maxFileMB" in data:
+                limit = data["maxFileMB"]
+                if isinstance(limit, bool) or not isinstance(limit, (int, float)) or limit <= 0:
+                    raise ValueError(f"{INTERACTIVE}: data.maxFileMB for {source} must be a positive number")
+            if "urls" in data:
+                urls = data["urls"]
+                if not isinstance(urls, dict):
+                    raise ValueError(f"{INTERACTIVE}: data.urls for {source} must be a mapping")
+                for src_url, dst_url in urls.items():
+                    if not isinstance(src_url, str) or not src_url.strip() or not isinstance(dst_url, str) or not dst_url.strip():
+                        raise ValueError(f"{INTERACTIVE}: data.urls entries for {source} must be non-empty strings")
+                    _validate_relative_site_path(book, dst_url, f"data.urls[{src_url!r}] for {source}")
+            if "datalad" in data:
+                datalad = data["datalad"]
+                if not isinstance(datalad, dict):
+                    raise ValueError(f"{INTERACTIVE}: data.datalad for {source} must be a mapping")
+                for ds_url, spec in datalad.items():
+                    if not isinstance(ds_url, str) or not ds_url.strip() or not isinstance(spec, dict):
+                        raise ValueError(f"{INTERACTIVE}: data.datalad entries for {source} must map URL to a mapping")
+                    if set(spec) == {"openneuro"}:
+                        if not isinstance(spec["openneuro"], str) or not spec["openneuro"].strip():
+                            raise ValueError(f"{INTERACTIVE}: openneuro id for {source} must be a non-empty string")
+                    elif set(spec) == {"index"}:
+                        if not isinstance(spec["index"], str) or not spec["index"].strip():
+                            raise ValueError(f"{INTERACTIVE}: index path for {source} must be a non-empty string")
+                        _validate_relative_site_path(book, spec["index"], f"data.datalad[{ds_url!r}].index for {source}")
+                    else:
+                        raise ValueError(
+                            f"{INTERACTIVE}: data.datalad[{ds_url!r}] for {source} must specify only 'openneuro' or 'index'"
+                        )
+        if "static" in page:
+            rules = page["static"]
+            if not isinstance(rules, list):
+                raise ValueError(f"{INTERACTIVE}: static for {source} must be a list")
+            for rule in rules:
+                if not isinstance(rule, dict) or set(rule) != {"match", "reason"}:
+                    raise ValueError(f"{INTERACTIVE}: static rules for {source} must have exact keys 'match' and 'reason'")
+                if not isinstance(rule["match"], str) or not rule["match"] or not isinstance(rule["reason"], str) or not rule["reason"].strip():
+                    raise ValueError(f"{INTERACTIVE}: static rule 'match' and 'reason' for {source} must be non-empty strings")
+        validated[source] = page
+    return validated
+
+
+def interactive_page(notebook: dict, page: dict) -> dict:
+    """The runtime's settings for one page: its container, data and the cells that stay static.
+
+    Must be called after per-cell merge_streams() and embed_widgets() so static replays
+    capture the finalized outputs without mutating notebook cells.
+    """
+    settings = {"host": page.get("host", "neurodesktop-lite")}
+    for key in ("python", "data"):
+        if key in page:
+            settings[key] = page[key]
+    static = []
+    seen_hashes: set[str] = set()
+    for rule in page.get("static", []):
+        matched = [cell for cell in notebook["cells"] if cell["cell_type"] == "code"
+                   and rule["match"] in "".join(cell["source"])]
+        if not matched:
+            raise ValueError(f"{INTERACTIVE}: no code cell matches {rule['match']!r}")
+        for cell in matched:
+            digest = hashlib.sha256("".join(cell["source"]).strip().encode()).hexdigest()
+            if digest in seen_hashes:
+                continue
+            seen_hashes.add(digest)
+            # The runtime shows the saved outputs again when the reader runs the cell.
+            static.append({
+                "sha256": digest,
+                "reason": rule["reason"],
+                "outputs": json.loads(json.dumps(cell.get("outputs", []))),
+            })
+    if static:
+        settings["static"] = static
+    return settings
+
+
+def require_edu_runtime(runtime_source: Path) -> None:
+    missing = [name for name in RUNTIME_REQUIRED_FILES if not (runtime_source / name).is_file()]
+    if missing:
+        raise FileNotFoundError(
+            f"The browser runtime in {runtime_source} is missing {missing}; "
+            "run python .github/scripts/install_edu_runtime.py"
+        )
 
 
 def require_oxipng() -> None:
@@ -221,9 +387,10 @@ def merge_streams(outputs: list[dict]) -> list[dict]:
             # Join once at the end: appending to a growing string is quadratic for chatty cells.
             parts[output["name"]].append("".join(output["text"]))
         else:
-            streams[output["name"]] = output
+            stream = dict(output)
+            streams[output["name"]] = stream
             parts[output["name"]] = ["".join(output["text"])]
-            merged.append(output)
+            merged.append(stream)
     for name, stream in streams.items():
         if len(parts[name]) > 1:
             stream["text"] = "".join(parts[name])
@@ -269,7 +436,18 @@ def find_review_entry(source: Path, review_id: str | None, reviews: dict) -> dic
     ))
 
 
-def controls(source: Path, review_id: str | None, reviews: dict, settings: dict) -> str:
+INTERACTIVE_NOTE = (
+    ":::{admonition} Run this page in your browser\n"
+    ":class: nd-interactive\n\n"
+    "The code cells on this page can run here, in Neurodesk containers loaded into your browser. "
+    "Click the power button at the top of the page, then run the cells in order. "
+    "Starting takes a minute or two, and tools run slower than on a computer. "
+    "Needs a recent Chrome or Edge.\n"
+    ":::"
+)
+
+
+def controls(source: Path, review_id: str | None, reviews: dict, settings: dict, interactive: bool = False) -> str:
     blocks = []
     entry = find_review_entry(source, review_id, reviews)
     if entry is not None:
@@ -297,6 +475,8 @@ def controls(source: Path, review_id: str | None, reviews: dict, settings: dict)
         links = ["- " + link(hub["text"], hub["url"].rstrip("/") + "/hub/user-redirect/git-pull?" + query)
                  for hub in settings["hubs"]]
         blocks.append(":::{dropdown} Run this notebook\n:class: nd-launch\n\n" + "\n".join(links) + "\n:::")
+    if interactive:
+        blocks.append(INTERACTIVE_NOTE)
     return "\n\n".join(blocks)
 
 
@@ -321,11 +501,20 @@ def streamline_header(text: str, authors: bool, date: bool) -> str:
     return "".join(lines)
 
 
-def prepare(book: Path, stage: Path, pages: list[Path], toc: list[dict], settings: dict, dois: dict) -> None:
+def prepare(book: Path, stage: Path, pages: list[Path], toc: list[dict], settings: dict, dois: dict,
+            interactive: dict | None = None) -> dict:
+    """Stages the book for MyST and returns the runtime settings of the interactive pages."""
+    interactive = interactive or {}
+    runtime_pages = {}
     shutil.copytree(book, stage, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns("_build", ".ipynb_checkpoints", "_ext"))
+                    ignore=shutil.ignore_patterns("_build", ".ipynb_checkpoints", "_ext", INTERACTIVE))
     config = yaml.safe_load((book / "myst.yml").read_text())
     config["project"]["toc"] = toc
+    if interactive:
+        # Thebe's "lite" kernel is the Neurodesk runtime (thebe-lite.min.js is replaced in finish).
+        # MyST only takes this setting for the whole project; review-badge.css shows its
+        # power button on the pages that carry the nd-interactive note.
+        config["project"]["jupyter"] = {"lite": True}
     (stage / "myst.yml").write_text(yaml.safe_dump(config, sort_keys=False))
     registry = book / "_static/reviews.json"
     reviews = json.loads(registry.read_text()).get("reviews", {}) if registry.exists() else {}
@@ -359,6 +548,8 @@ def prepare(book: Path, stage: Path, pages: list[Path], toc: list[dict], setting
                         cell["source"] = content.splitlines(keepends=True)
                     break
         meta["execute"] = {"skip": True}
+        if source.as_posix() in interactive and notebook is None:
+            raise ValueError(f"{INTERACTIVE}: only notebooks can be interactive: {source}")
         nb_meta = (notebook or {}).get("metadata")
         nb_review_id = nb_meta.get("nd_review_id") if isinstance(nb_meta, dict) else None
         review_id = next(
@@ -395,7 +586,7 @@ def prepare(book: Path, stage: Path, pages: list[Path], toc: list[dict], setting
             "title": "Download source notebook" if notebook is not None else "Download source",
             "filename": source.name, "static": False,
         }]
-        extra = controls(source, review_id, reviews, settings)
+        extra = controls(source, review_id, reviews, settings, source.as_posix() in interactive)
         body = adapt_markdown(body, headings)
         heading = re.match(r"(\s*# [^\n]+(?:\n|\Z))(.*)", body, re.S)
         if heading:
@@ -419,9 +610,12 @@ def prepare(book: Path, stage: Path, pages: list[Path], toc: list[dict], setting
                 cells.insert(0, {"cell_type": "markdown", "id": "neurodesk-publication",
                                  "metadata": {}, "source": text.splitlines(keepends=True)})
             embed_widgets(notebook, stage, source, settings["base_url"])
+            if source.as_posix() in interactive:
+                runtime_pages[source.as_posix()] = interactive_page(notebook, interactive[source.as_posix()])
             path.write_text(json.dumps(notebook, ensure_ascii=False, indent=1) + "\n")
         else:
             path.write_text(text)
+    return runtime_pages
 
 
 # MyST theme 2.x writes built assets under _public/; 1.x used build/.
@@ -620,7 +814,47 @@ def externalize_shared_images(built: Path) -> int:
     return len(set(replacements.values()))
 
 
-def finish(stage: Path, raw: Path, output: Path, pages: list[Path], settings: dict) -> None:
+def install_runtime(built: Path, routes: dict, runtime_pages: dict,
+                    runtime_source: Path | None = None) -> None:
+    """Puts the browser runtime where MyST's Thebe looks for its lite kernel, for the interactive pages."""
+    bundle = built / RUNTIME
+    if not runtime_pages:
+        shutil.rmtree(bundle, ignore_errors=True)
+        return
+    if runtime_source is not None:
+        require_edu_runtime(runtime_source)
+        shutil.rmtree(bundle, ignore_errors=True)
+        shutil.copytree(runtime_source, bundle, ignore=shutil.ignore_patterns(".installed-sha256"))
+    else:
+        require_edu_runtime(bundle)
+    shutil.copyfile(bundle / "thebe-lite.min.js", built / "thebe-lite.min.js")
+    interactive_routes = sorted(routes[source] for source in runtime_pages)
+    sw_text = (bundle / "neurodesk-sw.js").read_text()
+    if SW_ROUTES_PLACEHOLDER not in sw_text:
+        raise ValueError(f"{RUNTIME / 'neurodesk-sw.js'} is missing the routes placeholder {SW_ROUTES_PLACEHOLDER!r}")
+    inlined_sw = sw_text.replace(SW_ROUTES_PLACEHOLDER, json.dumps(interactive_routes), 1)
+    (bundle / "neurodesk-sw.js").write_text(inlined_sw)
+    (built / "neurodesk-sw.js").write_text(inlined_sw)
+    # MyST's own thebe-lite chunks (Pyodide) are not used by the replacement.
+    for directory in (built, *(built / asset_dir for asset_dir in ASSET_DIRS)):
+        for chunk in directory.glob("*.thebe-lite.min.js*"):
+            chunk.unlink()
+    static_dir = bundle / "static"
+    pages_manifest = {}
+    for source, page in runtime_pages.items():
+        route = routes[source]
+        entry = {key: value for key, value in page.items() if key != "static"}
+        if "static" in page:
+            static_dir.mkdir(parents=True, exist_ok=True)
+            name = hashlib.sha256(route.encode()).hexdigest()[:16] + ".json"
+            (static_dir / name).write_text(json.dumps(page["static"], ensure_ascii=False, indent=1) + "\n")
+            entry["staticFile"] = f"static/{name}"
+        pages_manifest[route] = entry
+    (bundle / "pages.json").write_text(json.dumps({"pages": pages_manifest}, ensure_ascii=False, indent=1) + "\n")
+
+
+def finish(stage: Path, raw: Path, output: Path, pages: list[Path], settings: dict,
+           runtime_pages: dict | None = None, runtime_source: Path | None = None) -> None:
     require_oxipng()
     built = stage / "_build/html"
     routes = {}
@@ -642,6 +876,11 @@ def finish(stage: Path, raw: Path, output: Path, pages: list[Path], settings: di
              " + location.search + location.hash);</script>")
     launch = "".join(f'<script src="{html.escape(base, quote=True)}_static/{name}" defer></script>'
                      for name in ("launch-menu.js", "home-button.js", "widget-resize.js"))
+    runtime_pages = runtime_pages or {}
+    if runtime_pages:
+        # Inject the lightweight route-aware loader site-wide so client-side sidebar navigation
+        # into interactive tutorials initializes the Workspace dock and autostart behavior.
+        launch += f'<script src="{html.escape(base, quote=True)}{RUNTIME.as_posix()}/page.js" defer></script>'
     for source in pages:
         page = built / routes[source.as_posix()] / "index.html"
         text = page.read_text()
@@ -680,6 +919,7 @@ def finish(stage: Path, raw: Path, output: Path, pages: list[Path], settings: di
         shutil.rmtree(built / asset_dir / "_static", ignore_errors=True)
         for export in (built / asset_dir).glob("*.ipynb"):
             export.unlink()
+    install_runtime(built, routes, runtime_pages, runtime_source=runtime_source)
     shared_images = externalize_shared_images(built)
     if shared_images:
         print(f"Linked {shared_images} shared screenshots directly to neurodesk/media")
@@ -707,6 +947,7 @@ def main() -> None:
     parser.add_argument("--raw-books", type=Path)
     parser.add_argument("--doi-mapping", type=Path, default=Path("doi-mapping.json"))
     parser.add_argument("--base-url")
+    parser.add_argument("--edu-runtime", type=Path)
     args = parser.parse_args()
     require_oxipng()
     book = args.book.resolve()
@@ -719,10 +960,15 @@ def main() -> None:
         settings["base_url"] = args.base_url.rstrip("/")
     pages, toc = discover(book)
     dois = json.loads(args.doi_mapping.read_text()) if args.doi_mapping.exists() else {}
-    prepare(book, stage, pages, toc, settings, dois)
+    interactive = load_interactive(book)
+    runtime_source = (args.edu_runtime or (book / "_build/neurodesk-runtime")).resolve()
+    if interactive:
+        require_edu_runtime(runtime_source)
+    runtime_pages = prepare(book, stage, pages, toc, settings, dois, interactive)
     subprocess.run(["jupyter-book", "build", "--html", "--ci"], cwd=stage,
                    env={**os.environ, "BASE_URL": settings["base_url"]}, check=True)
-    finish(stage, raw, book / "_build/html", pages, settings)
+    finish(stage, raw, book / "_build/html", pages, settings, runtime_pages,
+           runtime_source=runtime_source if interactive else None)
 
 
 if __name__ == "__main__":

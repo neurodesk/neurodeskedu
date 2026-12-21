@@ -10,7 +10,16 @@ from urllib.parse import parse_qs, quote, urlparse
 
 import yaml
 
-from build_book import SHARED_SCREENSHOT_PATTERN, TURBO_STREAM_ENQUEUE, discover, frontmatter, merge_streams
+from build_book import (
+    RUNTIME,
+    SHARED_SCREENSHOT_PATTERN,
+    SW_ROUTES_PLACEHOLDER,
+    TURBO_STREAM_ENQUEUE,
+    discover,
+    frontmatter,
+    load_interactive,
+    merge_streams,
+)
 
 
 class PageLinks(HTMLParser):
@@ -228,6 +237,38 @@ def verify(book: Path, raw: Path) -> None:
         assert (alias.parent / redirect / "index.html").resolve() == (
             output / routes[source] / "index.html"
         ).resolve(), alias
+    interactive = load_interactive(book)
+    if interactive:
+        bundle = output / RUNTIME
+        thebe_lite = (output / "thebe-lite.min.js").read_text()
+        assert "neurodesk" in thebe_lite.lower(), "thebe-lite.min.js was not replaced with the Neurodesk runtime"
+        leftover_chunks = list(output.rglob("*.thebe-lite.min.js*"))
+        assert not leftover_chunks, f"Stale Pyodide thebe-lite chunks remain: {leftover_chunks}"
+        sw_text = (output / "neurodesk-sw.js").read_text()
+        assert SW_ROUTES_PLACEHOLDER not in sw_text, "neurodesk-sw.js did not inline interactive routes"
+        expected_routes = {routes[source] for source in interactive}
+        for route in expected_routes:
+            assert json.dumps(route) in sw_text, f"Missing interactive route in neurodesk-sw.js: {route}"
+        manifest = json.loads((bundle / "pages.json").read_text())
+        assert set(manifest.get("pages", {})) == expected_routes, "pages.json routes differ from interactive.yml"
+        for route, entry in manifest["pages"].items():
+            assert "static" not in entry, f"Static outputs should be split into staticFile for {route}"
+            if "staticFile" in entry:
+                static_path = bundle / entry["staticFile"]
+                assert static_path.is_file(), f"Missing static outputs file for {route}: {static_path}"
+                assert isinstance(json.loads(static_path.read_text()), list), f"Invalid staticFile JSON for {route}"
+            data = entry.get("data") or {}
+            for dst_url in (data.get("urls") or {}).values():
+                if not urlparse(dst_url).scheme:
+                    assert (output / dst_url).is_file(), f"Relative data.urls target not published for {route}: {dst_url}"
+            for spec in (data.get("datalad") or {}).values():
+                idx = spec.get("index")
+                if idx and not urlparse(idx).scheme:
+                    assert (output / idx).is_file(), f"Relative data.datalad index not published for {route}: {idx}"
+        assert (bundle / "licenses/THIRD_PARTY_LICENSES.md").is_file(), "Missing third-party licenses in browser runtime"
+        assert (bundle / "page.js").is_file(), "Missing _static/neurodesk/page.js"
+        intro_html = (output / routes["intro.md"] / "index.html").read_text()
+        assert f"{RUNTIME.as_posix()}/page.js" in intro_html, "Site-wide page.js loader missing from intro.md"
     print(f"Verified {len(pages)} pages and article layouts, raw downloads, saved notebook cells, and {len(aliases)} redirects")
 
 
