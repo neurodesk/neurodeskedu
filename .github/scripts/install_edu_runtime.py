@@ -17,11 +17,11 @@ from urllib.request import urlopen
 
 
 REPO = "neurodesk/neurodesktop.wasm"
-RELEASE_TAG = "edu-runtime-v0.1.1"
+RELEASE_TAG = "edu-runtime-v0.1.2"
 ARCHIVE_NAME = f"neurodesk-{RELEASE_TAG}.tar.gz"
 ARCHIVE_URL = f"https://github.com/{REPO}/releases/download/{RELEASE_TAG}/{ARCHIVE_NAME}"
 # Updated when bumping RELEASE_TAG (verified against the pinned release asset).
-ARCHIVE_SHA256 = "214ff2090e4a937321660700f419dedffbc9db402c5b900fbf8ef578a8ad8f36"
+ARCHIVE_SHA256 = "54b8eea2ac94be6fa300b2b5ca4dd01da9995a38e3c2a09164257e6afecb855a"
 
 DEFAULT_DESTINATION = Path("books/_build/neurodesk-runtime")
 STAMP_FILE = ".installed-sha256"
