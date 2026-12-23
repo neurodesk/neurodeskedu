@@ -1955,12 +1955,33 @@ jobs:
 
       - name: Fetch doi-mapping.json and reviews.json from ci-data branch
         run: |
-          if git fetch origin ci-data 2>/dev/null; then
-            git show origin/ci-data:doi-mapping.json > doi-mapping.json 2>/dev/null || echo "{}" > doi-mapping.json
-            git show origin/ci-data:reviews.json > books/_static/reviews.json 2>/dev/null || echo "reviews.json not on ci-data yet"
+          # Fail closed if ci-data exists on origin but cannot be fetched or read, so a
+          # transient lookup error never drops the baseline for --guard-update or leaves
+          # a 0-byte reviews.json behind.
+          CI_DATA_REF=$(git ls-remote --heads origin ci-data)
+          if [ -n "$CI_DATA_REF" ]; then
+            git fetch --no-tags origin ci-data
+            git rev-parse --verify --quiet 'FETCH_HEAD^{commit}' >/dev/null
+            HAS_DOIS=$(git ls-tree --name-only FETCH_HEAD -- doi-mapping.json)
+            if [ -n "$HAS_DOIS" ]; then
+              git show FETCH_HEAD:doi-mapping.json > "$RUNNER_TEMP/doi-mapping.json"
+              mv "$RUNNER_TEMP/doi-mapping.json" doi-mapping.json
+            else
+              echo "{}" > doi-mapping.json
+            fi
+            HAS_REVIEWS=$(git ls-tree --name-only FETCH_HEAD -- reviews.json)
+            if [ -n "$HAS_REVIEWS" ]; then
+              mkdir -p books/_static
+              git show FETCH_HEAD:reviews.json > "$RUNNER_TEMP/ci-data-reviews.json"
+              mv "$RUNNER_TEMP/ci-data-reviews.json" books/_static/reviews.json
+            else
+              rm -f books/_static/reviews.json
+              echo "reviews.json not on ci-data yet"
+            fi
             echo "Loaded ci-data files"
           else
             echo "{}" > doi-mapping.json
+            rm -f books/_static/reviews.json
             echo "ci-data branch not found"
           fi
 
@@ -1976,51 +1997,58 @@ jobs:
         # so regenerating here means every deploy ships current review states
         # instead of whatever happened to be on ci-data — which had gone stale
         # for months when the upstream repository_dispatch silently failed.
-        # Writes to a temp file first, so a failed run never clobbers the ci-data
-        # copy fetched above (which stays as the fallback).
+        # Writes to a temp copy seeded from ci-data and runs --guard-update with
+        # REVIEWS_REPO_TOKEN only, so missing/rejected/degraded auth never clobbers
+        # the ci-data fallback.
         # Skipped when the caller already passed a validated reviews_artifact.
         if: inputs.reviews_artifact == ''
         continue-on-error: true
         env:
-          GITHUB_TOKEN: ${{ secrets.REVIEWS_REPO_TOKEN || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.REVIEWS_REPO_TOKEN }}
+          GH_TOKEN: ''
         run: |
+          FRESH_OUT="$RUNNER_TEMP/reviews-fresh.json"
+          rm -f "$FRESH_OUT"
+          if [ -f books/_static/reviews.json ]; then
+            cp books/_static/reviews.json "$FRESH_OUT"
+          fi
           if python3 tools/generate_reviews_registry.py \
                --reviews-repo neurodesk/neurodeskedu-reviews \
-               --out /tmp/reviews-fresh.json \
-               --repo-dir .; then
-            count() { python3 -c "import json,sys;print(len(json.load(open(sys.argv[1])).get('reviews',{})))" "$1" 2>/dev/null || echo 0; }
-            FRESH_N=$(count /tmp/reviews-fresh.json)
-            PREV_N=$(count books/_static/reviews.json)
-            # Sanity gate: never clobber the ci-data fallback with an empty or
-            # collapsed registry — publishing that would flip badges to "Unreviewed".
-            if [ "$FRESH_N" -gt 0 ] && [ "$FRESH_N" -ge $(( PREV_N * 4 / 5 )) ]; then
-              cp /tmp/reviews-fresh.json books/_static/reviews.json
-              echo "Using freshly generated reviews.json (${FRESH_N} entries; ci-data copy had ${PREV_N})"
-            else
-              echo "::warning::Regenerated registry looks wrong (${FRESH_N} entries vs ${PREV_N} on ci-data) — keeping the ci-data copy"
-            fi
+               --out "$FRESH_OUT" \
+               --repo-dir . \
+               --guard-update; then
+            mkdir -p books/_static
+            cp "$FRESH_OUT" books/_static/reviews.json
+            echo "Verified fresh reviews.json against ci-data baseline"
           else
-            echo "::warning::Could not regenerate reviews.json — falling back to the ci-data copy"
+            echo "::warning::Could not safely regenerate reviews.json — falling back to the ci-data copy"
           fi
 
-      - name: Require review registry in cached mode
-        if: inputs.use_notebook_cache == true
+      - name: Require review registry before deploy
+        if: inputs.use_notebook_cache == true || (github.repository == 'neurodesk/neurodeskedu' && github.ref == 'refs/heads/main' && inputs.diagnostic_mode != true)
         run: |
           python3 << 'PYEOF'
           import json
           import sys
           from pathlib import Path
 
+          sys.path.insert(0, "tools")
+          import generate_reviews_registry as registry
+
           p = Path("books/_static/reviews.json")
           if not p.is_file():
-              print("::error::books/_static/reviews.json missing in cached mode")
+              print("::error::books/_static/reviews.json missing before Pages deploy")
               sys.exit(1)
-          data = json.loads(p.read_text(encoding="utf-8"))
-          reviews = data.get("reviews") if isinstance(data, dict) else None
-          if not isinstance(reviews, dict) or not reviews:
-              print("::error::books/_static/reviews.json has no reviews in cached mode")
+          try:
+              data = json.loads(p.read_text(encoding="utf-8"))
+          except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+              print(f"::error::books/_static/reviews.json is unreadable or invalid JSON: {exc}")
               sys.exit(1)
-          print(f"Verified review registry: {len(reviews)} entries")
+          error = registry.validate_registry_structure(data)
+          if error is not None:
+              print(f"::error::books/_static/reviews.json is invalid before Pages deploy: {error}")
+              sys.exit(1)
+          print(f"Verified review registry: {len(data['reviews'])} entries")
           PYEOF
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0

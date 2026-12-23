@@ -16,6 +16,10 @@ on:
         description: 'Allow >20% decrease in registry entries (e.g. after bulk issue cleanup)'
         type: boolean
         default: false
+      allow_degradation:
+        description: 'Allow publishing if previously trusted entries drop as untrusted or lose trusted metadata'
+        type: boolean
+        default: false
       skip_deploy:
         description: 'Update reviews.json on ci-data without redeploying GitHub Pages'
         type: boolean
@@ -39,8 +43,10 @@ jobs:
     permissions:
       contents: read
     outputs:
-      # 'true' only when the newly generated reviews.json differs semantically from ci-data.
+      # 'true' when reviews.json changed on disk (including trust-provenance updates).
       changed: ${{ steps.generate.outputs.changed }}
+      # 'true' only when visible badge data differs semantically from ci-data.
+      deploy_needed: ${{ steps.generate.outputs.deploy_needed }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,32 +61,70 @@ jobs:
       - name: Generate review registry
         id: generate
         env:
-          GITHUB_TOKEN: ${{ secrets.REVIEWS_REPO_TOKEN || secrets.GITHUB_TOKEN }}
+          # Require REVIEWS_REPO_TOKEN specifically: the cross-repo GITHUB_TOKEN hides
+          # private org membership (author_association=NONE), dropping queued reviews
+          # and stripping trusted metadata.
+          GITHUB_TOKEN: ${{ secrets.REVIEWS_REPO_TOKEN }}
+          GH_TOKEN: ''
           ALLOW_SHRINK: ${{ inputs.allow_shrink }}
+          ALLOW_DEGRADATION: ${{ inputs.allow_degradation }}
         run: |
           # Fetch ci-data so we compare against the last deployed snapshot.
-          git fetch origin ci-data 2>/dev/null || true
+          # Fail closed if ci-data exists on origin but cannot be fetched or read,
+          # rather than silently dropping the baseline that --guard-update compares against.
+          CI_DATA_REF=$(git ls-remote --heads origin ci-data)
+          PREV_FILE="$RUNNER_TEMP/reviews-prev.json"
+          rm -f "$RUNNER_TEMP/reviews.json" "$PREV_FILE"
           PREV_HASH=""
-          if git show-ref --verify --quiet refs/remotes/origin/ci-data; then
-            if git show origin/ci-data:reviews.json > "$RUNNER_TEMP/reviews.json" 2>/dev/null; then
+          if [ -n "$CI_DATA_REF" ]; then
+            git fetch --no-tags origin ci-data
+            git rev-parse --verify --quiet 'FETCH_HEAD^{commit}' >/dev/null
+            HAS_REVIEWS=$(git ls-tree --name-only FETCH_HEAD -- reviews.json)
+            if [ -n "$HAS_REVIEWS" ]; then
+              git show FETCH_HEAD:reviews.json > "$RUNNER_TEMP/reviews.json"
+              cp "$RUNNER_TEMP/reviews.json" "$PREV_FILE"
               PREV_HASH=$(sha256sum "$RUNNER_TEMP/reviews.json" | awk '{print $1}')
-            else
-              rm -f "$RUNNER_TEMP/reviews.json"
             fi
           fi
-          EXTRA_ARGS=""
+          EXTRA_ARGS=()
           if [ "$ALLOW_SHRINK" = "true" ]; then
-            EXTRA_ARGS="--allow-shrink"
+            EXTRA_ARGS+=(--allow-shrink)
+          fi
+          if [ "$ALLOW_DEGRADATION" = "true" ]; then
+            EXTRA_ARGS+=(--allow-degradation)
           fi
           python tools/generate_reviews_registry.py \
             --reviews-repo neurodesk/neurodeskedu-reviews \
             --out "$RUNNER_TEMP/reviews.json" \
-            --repo-dir . --audit --guard-update $EXTRA_ARGS
+            --repo-dir . --audit --guard-update "${EXTRA_ARGS[@]}"
           NEW_HASH=$(sha256sum "$RUNNER_TEMP/reviews.json" | awk '{print $1}')
           if [ "$NEW_HASH" != "$PREV_HASH" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
+            if [ ! -f "$PREV_FILE" ]; then
+              echo "deploy_needed=true" >> "$GITHUB_OUTPUT"
+            else
+              DEPLOY_NEEDED=$(python - "$PREV_FILE" "$RUNNER_TEMP/reviews.json" << 'PYEOF'
+          import json, sys
+          sys.path.insert(0, "tools")
+          import generate_reviews_registry as g
+
+          try:
+              prev_data = json.loads(open(sys.argv[1], encoding="utf-8").read())
+          except (OSError, UnicodeError, json.JSONDecodeError):
+              print("true")
+          else:
+              new_data = json.loads(open(sys.argv[2], encoding="utf-8").read())
+              if g.validate_registry_structure(prev_data) is not None or not g.semantically_equal(prev_data, new_data):
+                  print("true")
+              else:
+                  print("false")
+          PYEOF
+              )
+              echo "deploy_needed=$DEPLOY_NEEDED" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "deploy_needed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Upload registry artifact
@@ -98,7 +142,7 @@ jobs:
   deploy:
     name: Redeploy Pages with updated badges
     needs: generate
-    if: (needs.generate.outputs.changed == 'true' || inputs.force_deploy == true) && inputs.skip_deploy != true
+    if: (needs.generate.outputs.deploy_needed == 'true' || inputs.force_deploy == true) && inputs.skip_deploy != true
     # Reusable workflow caller permissions must cover the union of permissions
     # declared by jobs in run_and_publish_notebooks.yml (even skipped ones).
     permissions:
@@ -112,16 +156,17 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       EDU_DEPLOY_KEY: ${{ secrets.EDU_DEPLOY_KEY }}
 
-  # Commit reviews.json to ci-data ONLY after deploy succeeds (or when skip_deploy is set).
+  # Commit reviews.json to ci-data ONLY after deploy succeeds (or when deploy was
+  # intentionally skipped, e.g. skip_deploy or provenance-only metadata persistence).
   # If deploy fails, ci-data stays at the previous snapshot so the next scheduled run retries.
   commit-registry:
     name: Commit reviews.json to ci-data
     needs: [generate, deploy]
     if: >-
-      always() &&
+      !cancelled() &&
       needs.generate.result == 'success' &&
       needs.generate.outputs.changed == 'true' &&
-      (needs.deploy.result == 'success' || inputs.skip_deploy == true)
+      (needs.deploy.result == 'success' || (needs.deploy.result == 'skipped' && (inputs.skip_deploy == true || (needs.generate.outputs.deploy_needed == 'false' && inputs.force_deploy != true))))
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -141,9 +186,11 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git fetch origin ci-data 2>/dev/null || true
-          if git show-ref --verify --quiet refs/remotes/origin/ci-data; then
-            git checkout -B ci-data origin/ci-data
+          CI_DATA_REF=$(git ls-remote --heads origin ci-data)
+          if [ -n "$CI_DATA_REF" ]; then
+            git fetch --no-tags origin ci-data
+            git rev-parse --verify --quiet 'FETCH_HEAD^{commit}' >/dev/null
+            git checkout -B ci-data FETCH_HEAD
           else
             # First run: create orphan branch with no history
             git checkout --orphan ci-data
@@ -153,7 +200,9 @@ jobs:
           git add reviews.json
           if ! git diff --cached --quiet; then
             git commit -m "chore: update reviews.json"
-            git pull --rebase origin ci-data 2>/dev/null || true
+            if [ -n "$CI_DATA_REF" ]; then
+              git pull --rebase origin ci-data
+            fi
             git push origin ci-data
           else
             echo "No change to reviews.json on ci-data"
