@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "generated_at": "2026-12-23T06:11:55+00:00",
+  "generated_at": "2026-12-23T12:01:27+00:00",
   "source": {
     "type": "github-issues",
     "repo": "neurodesk/neurodeskedu-reviews"
@@ -9,6 +9,7 @@
     "0148a586-1857-4ac0-b3b8-f59ee9be2f64": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/60",
+      "author_trusted": true,
       "reviewed_at": "2026-07-27",
       "review_commit_sha": "cfb7a3dce6faa093382fdf9eb7ca28d64374d788",
       "reviewers": [
@@ -20,6 +21,7 @@
     "01b9bb47-e439-4b5e-8af8-73058cd6df87": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/44",
+      "author_trusted": true,
       "reviewed_at": "2026-03-07",
       "review_commit_sha": "62a503b00a5ee77872135733d944ec0b31991d46",
       "reviewers": [
@@ -31,6 +33,7 @@
     "0597490a-84c9-45e4-a3c8-fb49ec988172": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/19",
+      "author_trusted": true,
       "reviewed_at": "2026-03-07",
       "review_commit_sha": "62a503b00a5ee77872135733d944ec0b31991d46",
       "reviewers": [
@@ -42,6 +45,7 @@
     "0867748e-e423-4672-8e9e-3573fa1da1d8": {
       "state": "in-progress",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/8",
+      "author_trusted": true,
       "reviewers": [
         "neurolabusc"
       ],
@@ -50,6 +54,7 @@
     "1b898d09-a15e-466a-b6f2-d7b1f48b5042": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/10",
+      "author_trusted": true,
       "reviewed_at": "2026-03-06",
       "review_commit_sha": "fd7705e44f378a44314212fa73c7956504978793",
       "reviewers": [
@@ -61,6 +66,7 @@
     "1ba869e1-d94c-44b6-b958-f49cd5cb4e5e": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/41",
+      "author_trusted": true,
       "reviewed_at": "2026-03-08",
       "review_commit_sha": "29a43836273f3e069fe9bdac2f1192f4818910fc",
       "reviewers": [
@@ -72,6 +78,7 @@
     "1e97aef7-3669-490c-a282-eca9a1ddcfad": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/39",
+      "author_trusted": true,
       "reviewed_at": "2026-03-20",
       "review_commit_sha": "89abf8082e8def504f4894b4a7d1266ae08a6871",
       "reviewers": [
@@ -83,6 +90,7 @@
     "1f14b77a-c686-4c34-b2a1-a98475d77525": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/3",
+      "author_trusted": true,
       "reviewed_at": "2026-05-07",
       "review_commit_sha": "c12720b3ff4f8766f07465802c4a2c156edd6f78",
       "reviewers": [
@@ -94,6 +102,7 @@
     "20e4499d-61ef-44df-a5c1-6fd48cc5d23f": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/21",
+      "author_trusted": true,
       "reviewed_at": "2026-03-03",
       "review_commit_sha": "62a503b00a5ee77872135733d944ec0b31991d46",
       "reviewers": [
@@ -105,6 +114,7 @@
     "23bf1548-d765-4947-b211-211e1c538714": {
       "state": "in-progress",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/62",
+      "author_trusted": true,
       "reviewers": [
         "korbinian90"
       ],
@@ -113,17 +123,19 @@
     "25f75b0e-c5e5-4f35-854c-3824f0a15762": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/32",
+      "author_trusted": true,
       "reviewed_at": "2026-03-06",
       "review_commit_sha": "92d6523696db8b5b344e711fe6e199f5ec8c8cb4",
       "reviewers": [
         "MoniDoerig"
       ],
       "source_path": "examples/workflows/nipype_short.ipynb",
-      "review_content_hash": "5fedb74f7008d13816df3f3c9cddddaff3f3ba6ceed8a0f1532668d610c495e5"
+      "review_content_hash": "31cbd247cbd906c25d7f90bce3c1b4bdbb568f0ca50e5933edf23d5940816bcd"
     },
     "304bd2b5-9622-4977-80ab-9ba3764fbaa4": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/50",
+      "author_trusted": true,
       "reviewed_at": "2026-07-16",
       "review_commit_sha": "6118b708df976d2999949cb645f8d486fdf6a541",
       "reviewers": [
@@ -135,6 +147,7 @@
     "309d5842-9df4-47d5-a962-60fc90699c48": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/12",
+      "author_trusted": true,
       "reviewed_at": "2026-03-04",
       "review_commit_sha": "f603bae2f6824ff445965109c4e193281d38a4ae",
       "reviewers": [
@@ -146,11 +159,13 @@
     "32396a98-ed0b-424e-8dd9-8abdeb3eb4d6": {
       "state": "unreviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/54",
+      "author_trusted": true,
       "source_path": "tutorials/phase_processing/unwrapping.ipynb"
     },
     "3334c019-8478-4eb9-8ed4-9a76f2dc6ba1": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/34",
+      "author_trusted": true,
       "reviewed_at": "2026-03-31",
       "review_commit_sha": "529679007ea82082c10518f92804b0e3e0996a48",
       "reviewers": [
@@ -162,6 +177,7 @@
     "378baf4c-c107-47b9-a8bf-cc286d89d91e": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/33",
+      "author_trusted": true,
       "reviewed_at": "2026-12-07",
       "review_commit_sha": "62992d70f31848e10882ea21c175abafed82f79d",
       "reviewers": [
@@ -173,6 +189,7 @@
     "38be8dd8-a1c1-4e9d-b151-9bbd24c77534": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/23",
+      "author_trusted": true,
       "reviewed_at": "2026-03-06",
       "review_commit_sha": "43ebdf3fdbd0045d2994e70605d2b04864c20c8d",
       "reviewers": [
@@ -184,6 +201,7 @@
     "3ae3595e-e83b-496c-a70d-a91c32f8a6d0": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/5",
+      "author_trusted": true,
       "reviewed_at": "2026-03-05",
       "review_commit_sha": "c20323f110aacb06dc1f5cd41000a743ae798de1",
       "reviewers": [
@@ -195,6 +213,7 @@
     "3e97519f-e80b-463c-849c-0cd479fc72df": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/61",
+      "author_trusted": true,
       "reviewed_at": "2026-10-06",
       "review_commit_sha": "c132fcc2a4e0844beffc22f557a82af6227593c3",
       "reviewers": [
@@ -206,6 +225,7 @@
     "440f8450-0094-4e60-b3c9-23c197e8a85f": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/7",
+      "author_trusted": true,
       "reviewed_at": "2026-04-09",
       "review_commit_sha": "132aa2eacb02eff2078791e8e3dbd43a40d1d2b0",
       "reviewers": [
@@ -217,6 +237,7 @@
     "487f836b-a505-4f76-8ee3-84988c1d8965": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/26",
+      "author_trusted": true,
       "reviewed_at": "2026-03-05",
       "review_commit_sha": "c50b3f9b8078eda2654b986050d9fadfc20165ee",
       "reviewers": [
@@ -228,11 +249,13 @@
     "48ff3bd6-6b95-4bfa-81dd-12a3c6233b38": {
       "state": "queued",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/63",
+      "author_trusted": true,
       "source_path": "examples/structural_imaging/histo2mri.ipynb"
     },
     "4937acbd-3beb-4b7f-bbca-a2ea7d422efe": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/14",
+      "author_trusted": true,
       "reviewed_at": "2026-03-06",
       "review_commit_sha": "62a503b00a5ee77872135733d944ec0b31991d46",
       "reviewers": [
@@ -244,6 +267,7 @@
     "4abc7fd5-c089-47e2-9920-27fd099933fd": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/6",
+      "author_trusted": true,
       "reviewed_at": "2026-04-12",
       "review_commit_sha": "54d61dd2e5a064a4fee0ae35f2a3478b51931010",
       "reviewers": [
@@ -255,6 +279,7 @@
     "521aa89c-987d-4a47-8e75-575e76ea4460": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/36",
+      "author_trusted": true,
       "reviewed_at": "2026-03-08",
       "review_commit_sha": "62a503b00a5ee77872135733d944ec0b31991d46",
       "reviewers": [
@@ -266,6 +291,7 @@
     "5af154c0-ad12-4ea7-970e-329a664651fa": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/9",
+      "author_trusted": true,
       "reviewed_at": "2026-03-10",
       "review_commit_sha": "62a503b00a5ee77872135733d944ec0b31991d46",
       "reviewers": [
@@ -277,11 +303,13 @@
     "5bf2221b-7324-4a1d-be9c-df07b9bb4d2a": {
       "state": "unreviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/55",
+      "author_trusted": true,
       "source_path": "tutorials/phase_processing/swi.ipynb"
     },
     "5d3c6acd-b9c9-42d9-b3af-55f3458b0f52": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/20",
+      "author_trusted": true,
       "reviewed_at": "2026-03-10",
       "review_commit_sha": "cffbc39fa0b81b14dd94218d158d764803e98e0d",
       "reviewers": [
@@ -293,6 +321,7 @@
     "61b2682e-754e-42f0-86f7-f84192adef0b": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/17",
+      "author_trusted": true,
       "reviewed_at": "2026-03-06",
       "review_commit_sha": "fd7705e44f378a44314212fa73c7956504978793",
       "reviewers": [
@@ -304,11 +333,13 @@
     "6efa2dd3-1858-4cea-945a-c8751ba86617": {
       "state": "unreviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/57",
+      "author_trusted": true,
       "source_path": "tutorials/about_neurodesk/MySt_neurodesk.ipynb"
     },
     "71fd5ecb-23f1-424c-9701-3beb2027db7d": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/45",
+      "author_trusted": true,
       "reviewed_at": "2026-03-03",
       "review_commit_sha": "fa4d6c4071dc8c55cc2c367b9c05795bd27122d2",
       "reviewers": [
@@ -320,6 +351,7 @@
     "77605892-b360-443a-adbf-47051ebdcdb3": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/13",
+      "author_trusted": true,
       "reviewed_at": "2026-03-08",
       "review_commit_sha": "62a503b00a5ee77872135733d944ec0b31991d46",
       "reviewers": [
@@ -331,6 +363,7 @@
     "776677f3-4ea4-4810-a314-4212d09cb31a": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/25",
+      "author_trusted": true,
       "reviewed_at": "2026-09-29",
       "review_commit_sha": "bebb43ecde50391258eed1dc2aa25272d9360963",
       "reviewers": [
@@ -342,6 +375,7 @@
     "7b0edb6e-1f30-4116-beed-b311f3832a99": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/35",
+      "author_trusted": true,
       "reviewed_at": "2026-03-09",
       "review_commit_sha": "62a503b00a5ee77872135733d944ec0b31991d46",
       "reviewers": [
@@ -353,6 +387,7 @@
     "7b7d5b21-df7c-45ab-9b57-6692beb2190c": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/30",
+      "author_trusted": true,
       "reviewed_at": "2026-03-10",
       "review_commit_sha": "cffbc39fa0b81b14dd94218d158d764803e98e0d",
       "reviewers": [
@@ -364,6 +399,7 @@
     "7c44c84f-c365-4c19-96b8-ba6178e0326a": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/1",
+      "author_trusted": true,
       "reviewed_at": "2026-03-02",
       "review_commit_sha": "62a503b00a5ee77872135733d944ec0b31991d46",
       "reviewers": [
@@ -375,6 +411,7 @@
     "800d8b06-269e-4d0f-84a0-8c4b078db09c": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/42",
+      "author_trusted": true,
       "reviewed_at": "2026-03-03",
       "review_commit_sha": "e40060cb820d061b02dfd90412d0e8d1e8406604",
       "reviewers": [
@@ -386,6 +423,7 @@
     "85e6e128-5ac1-4a9e-9aef-de9b537e8b16": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/11",
+      "author_trusted": true,
       "reviewed_at": "2026-03-06",
       "review_commit_sha": "62a503b00a5ee77872135733d944ec0b31991d46",
       "reviewers": [
@@ -397,6 +435,7 @@
     "885487e3-e922-443e-91b8-0814628227f4": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/58",
+      "author_trusted": true,
       "reviewed_at": "2026-06-01",
       "review_commit_sha": "f475c2c948aca30c8ed75c4b6dd4c39a7b92619e",
       "reviewers": [
@@ -408,6 +447,7 @@
     "8c4129ad-c8de-46a5-b941-939c21f5ea9c": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/22",
+      "author_trusted": true,
       "reviewed_at": "2026-04-21",
       "review_commit_sha": "24737e0595ed5f12650469d14586807918e8ad48",
       "reviewers": [
@@ -419,6 +459,7 @@
     "9dab0bae-455d-46a8-a15f-f3d449581ce9": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/27",
+      "author_trusted": true,
       "reviewed_at": "2026-03-04",
       "review_commit_sha": "00e7e122b7fe24109427a11e634ce4edb0146b93",
       "reviewers": [
@@ -430,6 +471,7 @@
     "a85d4bf1-c95b-4ee6-9f25-bd519affec2e": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/56",
+      "author_trusted": true,
       "reviewed_at": "2026-12-18",
       "review_commit_sha": "1a6d36ceea10a7078fecb7aa7d752ea41cb7e6ab",
       "reviewers": [
@@ -441,6 +483,7 @@
     "a8e7a7f7-f7aa-473b-b622-34e1fb415429": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/38",
+      "author_trusted": true,
       "reviewed_at": "2026-04-14",
       "review_commit_sha": "623f0226ef0a8794343b59edad7e4e494d323fbe",
       "reviewers": [
@@ -452,6 +495,7 @@
     "ae2af25f-cf27-440b-a0d8-884a7b7e1703": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/31",
+      "author_trusted": true,
       "reviewed_at": "2026-03-06",
       "review_commit_sha": "c20323f110aacb06dc1f5cd41000a743ae798de1",
       "reviewers": [
@@ -463,6 +507,7 @@
     "b8f472e3-3d87-45da-80d8-086501ffb91a": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/29",
+      "author_trusted": true,
       "reviewed_at": "2026-03-02",
       "review_commit_sha": "62a503b00a5ee77872135733d944ec0b31991d46",
       "reviewers": [
@@ -474,6 +519,7 @@
     "c5351fdf-eece-465a-9ec9-b2b2077145aa": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/18",
+      "author_trusted": true,
       "reviewed_at": "2026-05-05",
       "review_commit_sha": "132aa2eacb02eff2078791e8e3dbd43a40d1d2b0",
       "reviewers": [
@@ -485,6 +531,7 @@
     "cb3ff00e-c02a-45ff-b97f-8b58f1aec62c": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/16",
+      "author_trusted": true,
       "reviewed_at": "2026-03-04",
       "review_commit_sha": "00e7e122b7fe24109427a11e634ce4edb0146b93",
       "reviewers": [
@@ -496,11 +543,13 @@
     "ce423cf1-cbb0-4ac5-bf58-b3a52ad441c4": {
       "state": "unreviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/37",
+      "author_trusted": true,
       "source_path": "tutorials/about_neurodesk/RISE_slideshow.ipynb"
     },
     "ded2544d-2c54-4778-8d0e-85aaa5120e5f": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/40",
+      "author_trusted": true,
       "reviewed_at": "2026-03-17",
       "review_commit_sha": "1793028a7c26407db39a7cb753c42048c918b1ab",
       "reviewers": [
@@ -512,6 +561,7 @@
     "df86ba9f-8023-4317-b093-5ae2554531da": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/51",
+      "author_trusted": true,
       "reviewed_at": "2026-07-20",
       "review_commit_sha": "b77a317f9bbca28177484714580700382b98c57e",
       "reviewers": [
@@ -523,6 +573,7 @@
     "e007b633-50a5-4109-baa8-3d0a6c19467f": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/43",
+      "author_trusted": true,
       "reviewed_at": "2026-09-29",
       "review_commit_sha": "ae652a2570f800941c633f4e7236ffabb309a0fb",
       "reviewers": [
@@ -534,6 +585,7 @@
     "e166a1f9-f4bd-429b-b497-fbc862211eea": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/15",
+      "author_trusted": true,
       "reviewed_at": "2026-03-08",
       "review_commit_sha": "29a43836273f3e069fe9bdac2f1192f4818910fc",
       "reviewers": [
@@ -545,6 +597,7 @@
     "e2377815-3e92-4201-9ab2-f989efaabf60": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/59",
+      "author_trusted": true,
       "reviewed_at": "2026-07-02",
       "review_commit_sha": "a5861ee9e0831adeecd656fd07d46337fad4d2c7",
       "reviewers": [
@@ -556,11 +609,13 @@
     "ebabad24-92a2-433a-811c-61e237b8d4c7": {
       "state": "unreviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/52",
+      "author_trusted": true,
       "source_path": "tutorials/about_neurodesk/accessing_neurodesk_tools.ipynb"
     },
     "f4439cdb-8be0-42e6-ba12-eb96f736f304": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/4",
+      "author_trusted": true,
       "reviewed_at": "2026-03-06",
       "review_commit_sha": "fd7705e44f378a44314212fa73c7956504978793",
       "reviewers": [
@@ -572,6 +627,7 @@
     "f578f799-150b-4e54-a9d7-e168596d782f": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/24",
+      "author_trusted": true,
       "reviewed_at": "2026-03-06",
       "review_commit_sha": "9063ec7f355f21069f10cfa498c87b7a28feee09",
       "reviewers": [
@@ -583,6 +639,7 @@
     "f6f59510-0915-4139-bec2-e4134813fa95": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/28",
+      "author_trusted": true,
       "reviewed_at": "2026-03-07",
       "review_commit_sha": "43ebdf3fdbd0045d2994e70605d2b04864c20c8d",
       "reviewers": [
@@ -594,6 +651,7 @@
     "f751b2b6-48fd-49d9-93b5-0f13f18fef00": {
       "state": "reviewed",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/2",
+      "author_trusted": true,
       "reviewed_at": "2026-04-09",
       "review_commit_sha": "676d67d70265dd6282205339ed349d550b53e548",
       "reviewers": [
