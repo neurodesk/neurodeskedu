@@ -1,40 +1,49 @@
 #!/usr/bin/env python3
 """Hold back review issues for notebooks that have not passed CI on main.
 
-Used by detect-new-notebooks.yml, which gives every notebook without an
-nd_review_id a review ID and a review issue. This script decides which of those
-candidates may go ahead. A notebook goes ahead only if the newest
+Used by detect-new-notebooks.yml, which verifies or files review issues before
+opening an nd_review_id auto-inject PR. This script decides which reconciled
+candidates may go ahead. A `create_new` notebook goes ahead only if the newest
 "Run Notebook (<path>)" job for it, in a completed main-push run of
-run_and_publish_notebooks.yml, succeeded on exactly the content checked out now.
-On main that job also succeeds when it promotes a cached copy instead of
-executing, but the cache only holds notebooks that passed on a review branch
-with identical source, so that still counts as a pass.
+run_and_publish_notebooks.yml, succeeded on a non-null git blob matching the
+content checked out now. On main that job also succeeds when it promotes a
+cached copy instead of executing, but the cache only holds notebooks that
+passed on a review branch with identical source, so that still counts as a pass.
 
-Anything else is held back: no issue, no nd_review_id, just a warning, a line in
-the step summary and an entry in the workflow's rolling "review-held" notice
-issue. A held notebook still lacks an nd_review_id, so a later run
-picks it up again once CI passes on main: after its failed job is re-run, or after
-a push that changes it. Dispatched CI runs do not count. Only a failed or
-timed-out job marks a hold for notification; a notebook still waiting for CI
-(running, cancelled, changed since, or no result yet) is held quietly.
+Anything else for `create_new` is held back: no issue, no nd_review_id, just a
+warning, a line in the step summary and an entry in the workflow's rolling
+"review-held" notice issue. A held notebook still lacks an nd_review_id, so a
+later run picks it up again once CI passes on main: after its failed job is
+re-run, or after a push that changes it. Dispatched CI runs do not count. Only
+a failed or timed-out job marks a hold for notification; a notebook still
+waiting for CI (running, cancelled, changed since, or no result yet) is held
+quietly.
 
-Notebooks that already have a review issue, open or closed (issue_exists, set by
-the reconcile step), always go ahead: only their ID injection is left, and that
-sends nothing new to reviewers. Notebooks in .github/skip-notebooks.txt also go ahead,
-as before this gate, since CI never runs them.
+Explicit dispositions from reconcile:
+  - `reuse`: eligible existing review issue already exists -> bypasses CI gate.
+  - `create_new` (or omitted on dry runs): requires passing CI or skip-list.
+  - `defer_pending_metadata`: open issue waiting on on-issue-opened.yml ->
+    excluded from both gated and held so it neither files nor pages anyone.
+  - `quarantine`: conflict/collision requiring editor action -> excluded from
+    both gated and held; surfaced in reconcile summary and fails the run.
 
 Env:
-  CANDIDATES_JSON  list of {source_path, review_id[, issue_exists, issue_open]}
+  CANDIDATES_FILE  path to JSON list of reconciled/scanned candidates (preferred)
+  CANDIDATES_JSON  inline JSON fallback when CANDIDATES_FILE is unset
+  GATED_OUT        optional path to write gated JSON list
+  HELD_OUT         optional path to write held JSON list
   GH_TOKEN         token with actions: read
   TRIGGER_RUN_ID   the CI run that triggered this workflow (optional)
   GITHUB_REPOSITORY, GITHUB_API_URL, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY (set by Actions)
 
-Writes to GITHUB_OUTPUT: gated=<JSON list of candidates that may go ahead>,
-count=<n>, and held=<JSON list of {source_path, reason, url, notify}> (url may be null).
+Writes to GITHUB_OUTPUT: gated_file (when GATED_OUT is set), held_file (when
+HELD_OUT is set), count=<n>, and held=<JSON list of {source_path, reason, url,
+notify}> (url may be null).
 """
 
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import urllib.request
@@ -43,6 +52,7 @@ CI_WORKFLOW = 'run_and_publish_notebooks.yml'
 LOOKBACK_RUNS = 300  # newest completed main-push CI runs searched, fetched a page at a time
 JOB_NAME = re.compile(r'^Run Notebook \((.+)\)$')
 SKIP_LIST = '.github/skip-notebooks.txt'
+VALID_DISPOSITIONS = frozenset({'reuse', 'create_new', 'defer_pending_metadata', 'quarantine'})
 
 
 def get_json(path):
@@ -55,24 +65,87 @@ def get_json(path):
         return json.load(resp)
 
 
+def _run_sort_key(run):
+    """Higher tuple means newer workflow run."""
+    run_number = run.get('run_number')
+    created_at = run.get('created_at') or ''
+    raw_id = run.get('id')
+    try:
+        run_id = int(raw_id) if raw_id is not None else -1
+    except (TypeError, ValueError):
+        run_id = -1
+    return (
+        run_number if isinstance(run_number, int) and not isinstance(run_number, bool) else -1,
+        created_at if isinstance(created_at, str) else '',
+        run_id,
+    )
+
+
+def _qualifies_as_main_push_run(run):
+    if not isinstance(run, dict) or run.get('id') is None:
+        return False
+    if run.get('status') not in (None, 'completed'):
+        return False
+    if run.get('event') not in (None, 'push'):
+        return False
+    if run.get('head_branch') not in (None, 'main'):
+        return False
+    return True
+
+
+def merge_trigger_run(trigger_run, paged_runs, *, truncated=False):
+    """Lazily merge an optional trigger run into newest-first paged runs in chronological order.
+
+    If `truncated` evaluates truthy (the lookback window hit its page cap before
+    exhausting history) and `trigger_run` is strictly older than every fetched run,
+    it is NOT appended so an old trigger cannot bypass uninspected intermediate failures.
+    """
+    pending = trigger_run if _qualifies_as_main_push_run(trigger_run) else None
+    pending_id = str(pending['id']) if pending is not None else None
+    is_truncated = truncated if callable(truncated) else (lambda: bool(truncated))
+    seen = set()
+
+    for page_runs in paged_runs:
+        for run in page_runs:
+            run_id = str(run['id'])
+            if run_id in seen:
+                continue
+            if pending is not None and run_id == pending_id:
+                pending = None
+                seen.add(run_id)
+                yield run
+                continue
+            if pending is not None and _run_sort_key(pending) >= _run_sort_key(run):
+                seen.add(pending_id)
+                yield pending
+                pending = None
+            seen.add(run_id)
+            yield run
+
+    if pending is not None and pending_id not in seen and not is_truncated():
+        seen.add(pending_id)
+        yield pending
+
+
 def ci_runs(repo, trigger_run_id=None):
     """Completed main-push runs of the CI workflow, newest first, fetched lazily."""
-    # The run that triggered us may not be listed yet; it is the newest, so yield it first.
-    seen = set()
-    if trigger_run_id:
-        seen.add(str(trigger_run_id))
-        yield get_json(f'repos/{repo}/actions/runs/{trigger_run_id}')
-    for page in range(1, LOOKBACK_RUNS // 100 + 1):
-        runs = get_json(
-            f'repos/{repo}/actions/workflows/{CI_WORKFLOW}/runs'
-            f'?branch=main&event=push&status=completed&per_page=100&page={page}'
-        )['workflow_runs']
-        for run in runs:
-            if str(run['id']) not in seen:
-                seen.add(str(run['id']))
-                yield run
-        if len(runs) < 100:
-            return
+    trigger_run = get_json(f'repos/{repo}/actions/runs/{trigger_run_id}') if trigger_run_id else None
+    max_pages = LOOKBACK_RUNS // 100
+    state = {'truncated': False}
+
+    def pages():
+        for page in range(1, max_pages + 1):
+            runs = get_json(
+                f'repos/{repo}/actions/workflows/{CI_WORKFLOW}/runs'
+                f'?branch=main&event=push&status=completed&per_page=100&page={page}'
+            )['workflow_runs']
+            if page == max_pages and len(runs) == 100:
+                state['truncated'] = True
+            yield runs
+            if len(runs) < 100:
+                return
+
+    yield from merge_trigger_run(trigger_run, pages(), truncated=lambda: state['truncated'])
 
 
 def notebook_jobs(repo, run_id):
@@ -100,10 +173,15 @@ def blob(rev, path):
     return out.stdout.strip() or None
 
 
-def skip_listed():
+def skip_listed(skip_file=SKIP_LIST):
     try:
-        with open(SKIP_LIST, encoding='utf-8') as f:
-            return {line.strip() for line in f if line.strip() and not line.startswith('#')}
+        with open(skip_file, encoding='utf-8') as f:
+            skipped = set()
+            for line in f:
+                entry = line.strip()
+                if entry and not entry.startswith('#'):
+                    skipped.add(entry.removeprefix('books/'))
+            return skipped
     except FileNotFoundError:
         return set()
 
@@ -114,15 +192,19 @@ CONCLUSIONS = {'failure': 'CI failed', 'timed_out': 'CI timed out'}
 BAD_PATH = re.compile(r'[\s\x00-\x1f\x7f]')  # CI splits its notebook list on whitespace
 
 
-def has_issue(c):
-    # With an existing review issue, open or closed, only the ID injection is left: no new
-    # issue is filed and reviewers are not notified, so the gate does not apply.
-    return bool(c.get('issue_exists'))
+def disposition_of(candidate):
+    """Return validated explicit disposition (defaults to create_new for dry runs)."""
+    if 'disposition' not in candidate:
+        return 'create_new'
+    disp = candidate['disposition']
+    if disp not in VALID_DISPOSITIONS:
+        raise ValueError(f"Unknown candidate disposition: {disp!r}")
+    return disp
 
 
-def needs_ci(c, skipped):
-    path = c['source_path']
-    return not has_issue(c) and path not in skipped and not BAD_PATH.search(path)
+def needs_ci(candidate, skipped):
+    path = candidate['source_path']
+    return disposition_of(candidate) == 'create_new' and path not in skipped and not BAD_PATH.search(path)
 
 
 def evaluate(candidates, runs, jobs_of, blob_at, head='HEAD', skipped=frozenset()):
@@ -130,8 +212,14 @@ def evaluate(candidates, runs, jobs_of, blob_at, head='HEAD', skipped=frozenset(
 
     held items are {source_path, reason, url, notify}. notify is True only when CI
     failed or timed out; a notebook merely waiting for CI pings nobody.
-    Skip-listed notebooks pass as before (CI never runs them), flagged ci_skipped.
+    Skip-listed create_new notebooks pass as before (CI never runs them), flagged ci_skipped.
+    reuse candidates bypass CI. defer_pending_metadata and quarantine candidates are kept
+    out of both gated and held.
     """
+    # Validate all dispositions up front so bad contracts fail closed even when runs are empty.
+    for candidate in candidates:
+        disposition_of(candidate)
+
     need = {c['source_path'] for c in candidates if needs_ci(c, skipped)}
     newest = {}  # path -> (run, job) of the newest CI job for that notebook
     for run in runs if need else ():
@@ -146,8 +234,11 @@ def evaluate(candidates, runs, jobs_of, blob_at, head='HEAD', skipped=frozenset(
         {'source_path': path, 'reason': reason, 'url': url, 'notify': notify})
     for c in candidates:
         path = c['source_path']
-        if has_issue(c):
-            gated.append(c)  # already has a review issue: only the ID injection is left
+        disp = disposition_of(c)
+        if disp == 'reuse':
+            gated.append(c)  # verified existing review issue: only ID injection / repair is left
+        elif disp in {'defer_pending_metadata', 'quarantine'}:
+            continue
         elif path in skipped:
             gated.append({**c, 'ci_skipped': True})
         elif BAD_PATH.search(path):
@@ -156,7 +247,11 @@ def evaluate(candidates, runs, jobs_of, blob_at, head='HEAD', skipped=frozenset(
             hold(path, f'waiting for CI: no finished result in the last {LOOKBACK_RUNS} main runs')
         else:
             run, job = newest[path]
-            if blob_at(run['head_sha'], path) != blob_at(head, path):
+            head_blob = blob_at(head, path)
+            run_blob = blob_at(run['head_sha'], path)
+            if head_blob is None or run_blob is None:
+                hold(path, 'waiting for CI: could not verify notebook revision in git', run['html_url'])
+            elif run_blob != head_blob:
                 hold(path, 'waiting for CI: changed since CI last ran it', run['html_url'])
             elif job['conclusion'] == 'cancelled':
                 hold(path, 'waiting for CI: its job was cancelled; re-run it', job['html_url'])
@@ -175,9 +270,22 @@ def write_summary(lines):
         f.write('\n'.join(lines) + '\n')
 
 
+def _load_candidates():
+    candidates_file = os.environ.get('CANDIDATES_FILE')
+    if candidates_file:
+        return json.loads(Path(candidates_file).read_text(encoding='utf-8'))
+    return json.loads(os.environ['CANDIDATES_JSON'])
+
+
+def _write_json_file(path_str, data):
+    target = Path(path_str)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+
+
 def main():
     repo = os.environ['GITHUB_REPOSITORY']
-    candidates = json.loads(os.environ['CANDIDATES_JSON'])
+    candidates = _load_candidates()
     trigger = os.environ.get('TRIGGER_RUN_ID') or None
     if trigger:
         print(f'Triggered by CI run {trigger}')
@@ -189,12 +297,14 @@ def main():
     )
 
     for c in gated:
-        why = ('review issue already exists' if has_issue(c) else
+        why = ('eligible review issue already exists' if disposition_of(c) == 'reuse' else
                'skip-listed, filed without CI' if c.get('ci_skipped') else 'passed CI')
         print(f"Go ahead: {c['source_path']} ({why})")
     for h in held:
-        print(f"::warning::Review issue held back for {h['source_path']}: {h['reason']}"
-              + (f" ({h['url']})" if h['url'] else '') + '. See the run summary to unblock it.')
+        warning = (f"Review issue held back for {h['source_path']}: {h['reason']}"
+                   + (f" ({h['url']})" if h['url'] else '') + '. See the run summary to unblock it.')
+        escaped = warning.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+        print(f"::warning::{escaped}")
 
     if held:
         lines = [
@@ -220,8 +330,20 @@ def main():
                        'Their review issue is filed as before, with a note saying so.', '']
                       + [f'- `{p}`' for p in skip_filed])
 
+    gated_out = os.environ.get('GATED_OUT')
+    held_out = os.environ.get('HELD_OUT')
+    if gated_out:
+        _write_json_file(gated_out, gated)
+    if held_out:
+        _write_json_file(held_out, held)
+
     with open(os.environ.get('GITHUB_OUTPUT', os.devnull), 'a', encoding='utf-8') as f:
-        f.write(f'gated={json.dumps(gated)}\n')
+        if gated_out:
+            f.write(f'gated_file={gated_out}\n')
+        else:
+            f.write(f'gated={json.dumps(gated)}\n')
+        if held_out:
+            f.write(f'held_file={held_out}\n')
         f.write(f'count={len(gated)}\n')
         f.write(f'held={json.dumps(held)}\n')
 

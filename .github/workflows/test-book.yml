@@ -18,7 +18,12 @@ on:
       - '.github/scripts/*select_notebooks.py'
       - '.github/scripts/*upload_hf_cache.py'
       - '.github/scripts/publish_to_hf.py'
+      - '.github/scripts/*review_ci_gate.py'
+      - '.github/scripts/*review_intake.py'
+      - '.github/scripts/review_issues.cjs'
+      - '.github/scripts/review_issues.test.cjs'
       - '.github/workflows/test-book.yml'
+      - '.github/workflows/detect-new-notebooks.yml'
       - '.github/workflows/run_and_publish_notebooks.yml'
       - 'tools/generate_reviews_registry.py'
       - 'tools/test_generate_reviews_registry.py'
@@ -40,7 +45,12 @@ on:
       - '.github/scripts/*select_notebooks.py'
       - '.github/scripts/*upload_hf_cache.py'
       - '.github/scripts/publish_to_hf.py'
+      - '.github/scripts/*review_ci_gate.py'
+      - '.github/scripts/*review_intake.py'
+      - '.github/scripts/review_issues.cjs'
+      - '.github/scripts/review_issues.test.cjs'
       - '.github/workflows/test-book.yml'
+      - '.github/workflows/detect-new-notebooks.yml'
       - 'tools/generate_reviews_registry.py'
       - 'tools/test_generate_reviews_registry.py'
 
@@ -89,6 +99,9 @@ jobs:
       - run: python -m unittest discover -s .github/scripts -p test_promote_notebook.py -v
       - run: python -m unittest discover -s .github/scripts -p test_select_notebooks.py -v
       - run: python -m unittest discover -s .github/scripts -p test_upload_hf_cache.py -v
+      - run: python -m unittest discover -s .github/scripts -p test_review_ci_gate.py -v
+      - run: python -m unittest discover -s .github/scripts -p test_review_intake.py -v
+      - run: node --test .github/scripts/review_issues.test.cjs
       - run: python -m unittest discover -s tools -p test_generate_reviews_registry.py -v
       - run: python .github/scripts/verify_widget_sandbox_browser.py
       - run: python .github/scripts/build_book.py

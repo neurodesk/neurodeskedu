@@ -1,17 +1,23 @@
 # Detect new notebooks/pages that lack an nd_review_id and automatically:
-#   1. Generate a UUID
-#   2. Write it into the notebook/page metadata (via PR)
-#   3. Open a review issue in the reviews repo with the UUID already set
+#   1. Reconcile against existing review issues and current books/ UUID owners
+#   2. Gate new review issues on passing CI on main (.github/scripts/review_ci_gate.py)
+#   3. Create or verify the review issue in the reviews repo (including review:queued)
+#   4. Inject only confirmed UUIDs into notebook metadata via an auto-inject PR
+#
+# Core invariant: a notebook receives nd_review_id = X in an auto-inject PR
+# only after this run has verified a conflict-free, eligible review issue in
+# neurodesk/neurodeskedu-reviews carrying exactly X and the expected initial
+# lifecycle state.
 #
 # CI gate: this runs after "Run Notebooks & Publish" finishes on main, not on
-# the push itself, and only notebooks whose current version passed CI get
-# steps 1-3 (see .github/scripts/review_ci_gate.py). A notebook that failed,
-# was cancelled or has not run yet is held back with a warning. It keeps
-# lacking an nd_review_id, so the first run after CI passes on main picks it
-# up (re-run its failed job on that main run, or push a fix; dispatched CI
-# runs do not count). Held notebooks are listed in one rolling "review-held"
-# issue in this repo (notice job); only real CI failures tag the author and
-# the editor. Skip-listed notebooks are filed as before, without CI.
+# the push itself, and only create_new notebooks whose current version passed
+# CI get steps 3-4. A notebook that failed, was cancelled or has not run yet
+# is held back with a warning. It keeps lacking an nd_review_id, so the first
+# run after CI passes on main picks it up (re-run its failed job on that main
+# run, or push a fix; dispatched CI runs do not count). Held notebooks are
+# listed in one rolling "review-held" issue in this repo (notice job); only
+# real CI failures tag the author and the editor. Skip-listed notebooks are
+# filed as before, without CI.
 #
 # This is self-contained — no round-trip dispatch needed.
 # Only requires one cross-repo token: REVIEWS_REPO_TOKEN (to create issues
@@ -51,11 +57,10 @@ jobs:
       (github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository)
     # Job-level, so runs skipped by the if above (e.g. after a dispatched CI run)
-    # never take a place in the queue. A waiting run can still be replaced by a
-    # newer real one, which covers it: it checks out the current default branch
-    # and looks back over recent CI runs.
+    # never take a place in the queue. Dry runs and non-prod/non-main dispatches
+    # use separate groups so they can never displace a queued real workflow_run.
     concurrency:
-      group: detect-new-notebooks
+      group: detect-new-notebooks${{ inputs.dry_run == true && '-dry-run' || (github.repository != 'neurodesk/neurodeskedu' || github.ref != 'refs/heads/main') && '-rejected' || '' }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
@@ -63,12 +68,26 @@ jobs:
       pull-requests: write
       actions: read  # the CI gate reads job results of "Run Notebooks & Publish"
     outputs:
-      # Read by the notice job. held_known is false when the gate could not run
-      # (e.g. an API error), so the notice is left as it was.
+      # Read by the notice job. held_known requires a complete (zero-malformed) scan
+      # plus either a successful gate run or zero missing notebooks, so an incomplete
+      # scan can never close a valid review-held notice.
       held: ${{ steps.find_authors.outputs.held || steps.gate.outputs.held || '[]' }}
-      held_known: ${{ steps.gate.outcome == 'success' || steps.scan.outputs.count == '0' }}
+      held_known: ${{ steps.scan.outputs.malformed_count == '0' && (steps.gate.outcome == 'success' || steps.scan.outputs.count == '0') }}
 
     steps:
+      # Restrict real writes to production neurodesk/neurodeskedu on main so
+      # forks or feature branches can never mutate prod review issues or PRs.
+      - name: Guard production writes
+        if: inputs.dry_run != true
+        env:
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REPO" != "neurodesk/neurodeskedu" ] || [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Non-dry-run execution is restricted to neurodesk/neurodeskedu on refs/heads/main (got ${REPO} @ ${REF}). Re-run with dry_run=true to test safely."
+            exit 1
+          fi
+
       # On workflow_run, check out the current default branch, not the CI run's
       # head_sha nor github.sha (both fixed when the event fired). The gate compares
       # each notebook here with the version CI ran, so a notebook changed or deleted
@@ -86,55 +105,15 @@ jobs:
       - name: Find notebooks without nd_review_id
         id: scan
         run: |
-          python - <<'PYEOF'
-          import json, os, re, sys, glob, uuid
-
-          # Patterns to skip (intros, templates, contribute pages)
-          SKIP_PATTERNS = [
-              r'/intro\.md$',
-              r'/intro\.ipynb$',
-              r'/contribute/',
-              r'template\.ipynb$',
-          ]
-
-          def should_skip(path):
-              for pat in SKIP_PATTERNS:
-                  if re.search(pat, path.replace('\\', '/')):
-                      return True
-              return False
-
-          def has_review_id_ipynb(path):
-              try:
-                  with open(path, encoding='utf-8') as f:
-                      nb = json.load(f)
-                  return bool(nb.get('metadata', {}).get('nd_review_id'))
-              except Exception:
-                  return False
-
-          missing = []
-          for path in glob.glob('books/**/*.ipynb', recursive=True):
-              if should_skip(path):
-                  continue
-              rel = path.replace('\\', '/').removeprefix('books/')
-              if not has_review_id_ipynb(path):
-                  missing.append({'source_path': rel, 'review_id': str(uuid.uuid4())})
-
-          if missing:
-              print(f"Found {len(missing)} file(s) without nd_review_id:")
-              for item in missing:
-                  print(f"  - {item['source_path']} → {item['review_id']}")
-          else:
-              print("All content files have nd_review_id.")
-
-          with open(os.environ.get('GITHUB_OUTPUT', '/dev/null'), 'a') as f:
-              f.write(f"missing={json.dumps(missing)}\n")
-              f.write(f"count={len(missing)}\n")
-          PYEOF
+          python .github/scripts/review_intake.py scan \
+            --missing-out "$RUNNER_TEMP/nd-scan-missing.json" \
+            --owners-out "$RUNNER_TEMP/nd-scan-owners.json" \
+            --malformed-out "$RUNNER_TEMP/nd-scan-malformed.json"
 
       # dry_run is a boolean input, so compare against true, not 'true': a boolean
       # never equals a string in expressions, so dry runs used to act for real.
       - name: Verify cross-repo token
-        if: fromJSON(steps.scan.outputs.count) > 0 && inputs.dry_run != true
+        if: fromJSON(steps.scan.outputs.count || '0') > 0 && inputs.dry_run != true && github.repository == 'neurodesk/neurodeskedu' && github.ref == 'refs/heads/main'
         env:
           HAS_TOKEN: ${{ secrets.REVIEWS_REPO_TOKEN != '' }}
         run: |
@@ -144,174 +123,202 @@ jobs:
           fi
 
       - name: Reconcile UUIDs with existing review issues
-        if: fromJSON(steps.scan.outputs.count) > 0 && inputs.dry_run != true
+        if: fromJSON(steps.scan.outputs.count || '0') > 0 && inputs.dry_run != true && github.repository == 'neurodesk/neurodeskedu' && github.ref == 'refs/heads/main'
         id: reconcile
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           REVIEWS_REPO_OWNER: neurodesk
           REVIEWS_REPO_NAME: neurodeskedu-reviews
-          MISSING_JSON: ${{ steps.scan.outputs.missing }}
+          MISSING_FILE: ${{ steps.scan.outputs.missing_file }}
+          OWNERS_FILE: ${{ steps.scan.outputs.owners_file }}
+          RECONCILED_FILE: ${{ runner.temp }}/nd-reconciled.json
+          QUARANTINED_FILE: ${{ runner.temp }}/nd-quarantined.json
+          DEFERRED_FILE: ${{ runner.temp }}/nd-deferred.json
         with:
           github-token: ${{ secrets.REVIEWS_REPO_TOKEN }}
           script: |
-            const missing = JSON.parse(process.env.MISSING_JSON);
-            const repoOwner = process.env.REVIEWS_REPO_OWNER;
-            const repoName = process.env.REVIEWS_REPO_NAME;
-            const reconciled = [];
-            // Paths an issue is actually about: its nd-review block's source_path,
-            // or the value under the issue form's "Source path" heading. A body that
-            // merely mentions the path does not count.
-            const pathsOf = (body) => {
-              const block = (body.match(/<!--\s*nd-review\s*\n([\s\S]*?)-->/) || [])[1] || '';
-              return [
-                (block.match(/source_path:\s*(.+)/) || [])[1],
-                (body.match(/###\s*Source path \(relative to books\/\)\s*\n+\s*([^\n]+)/) || [])[1],
-              ].filter(Boolean).map(p => p.replace(/`/g, '').trim().replace(/^books\//, ''));
-            };
+            const { runReconcile } = require('./.github/scripts/review_issues.cjs');
+            await runReconcile({
+              github,
+              core,
+              owner: process.env.REVIEWS_REPO_OWNER,
+              repo: process.env.REVIEWS_REPO_NAME,
+              missingFile: process.env.MISSING_FILE,
+              ownersFile: process.env.OWNERS_FILE,
+              outputFile: process.env.RECONCILED_FILE,
+              quarantinedFile: process.env.QUARANTINED_FILE,
+              deferredFile: process.env.DEFERRED_FILE,
+            });
 
-            for (const item of missing) {
-              let useId = item.review_id;
-              let issueExists = false;
-              let issueOpen = false;
-
-              try {
-                const results = await github.rest.search.issuesAndPullRequests({
-                  q: `repo:${repoOwner}/${repoName} "${item.source_path}" in:body is:issue`,
-                });
-
-                const match = results.data.items.find(i => pathsOf(i.body || '').includes(item.source_path));
-                if (match) {
-                  issueExists = true;
-                  issueOpen = match.state === 'open';  // only an open issue skips the CI gate
-                  const existingBody = match.body || '';
-                  const m = existingBody.match(
-                    /<!--\s*nd-review\s*\n([\s\S]*?)-->/
-                  );
-                  if (m) {
-                    const rid = (m[1].match(/review_id:\s*(\S+)/) || [])[1];
-                    if (rid) {
-                      core.info(
-                        `Issue already exists for ${item.source_path} ` +
-                        `with UUID ${rid} — reusing instead of ${item.review_id}`
-                      );
-                      useId = rid;
-                    }
-                  }
-                }
-              } catch (err) {
-                core.warning(
-                  `Could not check existing issues for ${item.source_path}: ${err.message}`
-                );
-              }
-
-              reconciled.push({
-                source_path: item.source_path,
-                review_id: useId,
-                issue_exists: issueExists,
-                issue_open: issueOpen,
-              });
-              await new Promise(r => setTimeout(r, 500));
-            }
-
-            core.setOutput('reconciled', JSON.stringify(reconciled));
-
-      # CI gate: every step below works only on what this lets through. A notebook
-      # with no review issue yet must have passed CI on its current version; if it
-      # has not, it gets neither an issue nor an nd_review_id (an ID without an
-      # issue would hide it from every later scan). Notebooks with an open review
-      # issue go through for ID injection, and skip-listed ones are filed as before.
+      # CI gate: every step below works only on what this lets through. A create_new
+      # notebook must have passed CI on its current version; if it has not, it gets
+      # neither an issue nor an nd_review_id (an ID without an issue would hide it
+      # from every later scan). Notebooks with an eligible existing review issue
+      # (disposition=reuse) go through for ID injection, skip-listed ones are filed
+      # as before, and deferred/quarantined items stay out of filing and injection.
       # On dry runs the reconcile step is skipped, so this sees the plain scan list
       # and just reports.
       - name: Hold back notebooks that have not passed CI
-        if: fromJSON(steps.scan.outputs.count) > 0
+        if: fromJSON(steps.scan.outputs.count || '0') > 0
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATES_JSON: ${{ steps.reconcile.outputs.reconciled || steps.scan.outputs.missing }}
+          CANDIDATES_FILE: ${{ steps.reconcile.outputs.reconciled_file || steps.scan.outputs.missing_file }}
+          GATED_OUT: ${{ runner.temp }}/nd-gated.json
+          HELD_OUT: ${{ runner.temp }}/nd-held.json
           TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
         run: python .github/scripts/review_ci_gate.py
 
-      - name: Inject UUIDs and create PR
-        if: steps.gate.outputs.count > 0 && inputs.dry_run != true
-        id: inject
+      # Enrich gated (for welcome comments on new issues) and held (for the notice
+      # job) before any external writes occur.
+      - name: Find PR authors for new notebooks
+        if: ${{ !cancelled() && steps.gate.outcome == 'success' }}
+        id: find_authors
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          GATED_JSON: ${{ steps.gate.outputs.gated }}
-        run: |
-          python - <<'PYEOF'
-          import json, os, re
+          GATED_FILE: ${{ steps.gate.outputs.gated_file }}
+          HELD_FILE: ${{ steps.gate.outputs.held_file }}
+          ENRICHED_FILE: ${{ runner.temp }}/nd-enriched.json
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { execFileSync } = require('node:child_process');
+            const gated = JSON.parse(fs.readFileSync(process.env.GATED_FILE, 'utf-8'));
+            const held = JSON.parse(fs.readFileSync(process.env.HELD_FILE, 'utf-8'));
 
-          missing = json.loads(os.environ['GATED_JSON'])
-          modified = []
+            const lookupAuthor = async (sourcePath) => {
+              try {
+                // execFileSync with literal pathspecs and an argv array — no shell parsing, no glob expansion.
+                const logOutput = execFileSync(
+                  'git',
+                  ['--literal-pathspecs', 'log', '--diff-filter=A', '--format=%H', '--', `books/${sourcePath}`],
+                  { encoding: 'utf-8' }
+                ).trim();
 
-          for item in missing:
-              review_id = item['review_id']
-              source_path = item['source_path']
-              file_path = f"books/{source_path}"
+                // git log is newest-first; the most recent add is the one
+                // being filed now, so take the first line.
+                const addedSha = logOutput
+                  .split('\n')
+                  .filter(s => s.trim())[0];
 
-              if not os.path.exists(file_path):
-                  print(f"WARNING: {file_path} not found, skipping.")
-                  continue
+                if (!addedSha) {
+                  core.info(`No adding commit found for ${sourcePath}`);
+                  return null;
+                }
 
-              if file_path.endswith('.ipynb'):
-                  with open(file_path, encoding='utf-8') as f:
-                      nb = json.load(f)
-                  nb.setdefault('metadata', {})['nd_review_id'] = review_id
-                  with open(file_path, 'w', encoding='utf-8') as f:
-                      json.dump(nb, f, indent=1, ensure_ascii=False)
-                      f.write('\n')
-                  modified.append(item)
-                  print(f"Injected {review_id} into {file_path}")
+                const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  commit_sha: addedSha,
+                });
 
-          with open(os.environ.get('GITHUB_OUTPUT', '/dev/null'), 'a') as f:
-              f.write(f"modified={json.dumps(modified)}\n")
-          PYEOF
+                const pr = prs[0];
+                if (pr && pr.user) {
+                  const login = pr.user.login;
+                  const isBot = pr.user.type === 'Bot' || login.endsWith('[bot]');
+                  if (!isBot) {
+                    return login;
+                  }
+                  core.info(`Skipping bot author ${login} for ${sourcePath}`);
+                }
+              } catch (err) {
+                core.warning(`Could not find PR author for ${sourcePath}: ${err.message}`);
+              }
+              return null;
+            };
+
+            const enrichedGated = [];
+            for (const item of gated) {
+              const prAuthor = item.disposition === 'reuse' ? null : await lookupAuthor(item.source_path);
+              enrichedGated.push({ ...item, pr_author: prAuthor });
+            }
+
+            const enrichedHeld = [];
+            for (const item of held) {
+              const prAuthor = await lookupAuthor(item.source_path);
+              enrichedHeld.push({ ...item, pr_author: prAuthor });
+            }
+
+            fs.writeFileSync(
+              process.env.ENRICHED_FILE,
+              JSON.stringify(enrichedGated, null, 2) + '\n',
+              'utf-8'
+            );
+            core.setOutput('enriched_file', process.env.ENRICHED_FILE);
+            core.setOutput('held', JSON.stringify(enrichedHeld));
+
+      # Issue-before-PR: create or verify review issues (including review:queued)
+      # before opening any auto-inject PR. Confirmed items proceed to injection
+      # even if another item fails; Fail if incomplete marks the run red afterwards.
+      - name: Open or verify review issues in reviews repo
+        if: fromJSON(steps.gate.outputs.count || '0') > 0 && inputs.dry_run != true && github.repository == 'neurodesk/neurodeskedu' && github.ref == 'refs/heads/main'
+        id: file_issues
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          REVIEWS_REPO_OWNER: neurodesk
+          REVIEWS_REPO_NAME: neurodeskedu-reviews
+          ENRICHED_FILE: ${{ steps.find_authors.outputs.enriched_file }}
+          CONFIRMED_FILE: ${{ runner.temp }}/nd-confirmed.json
+          FAILED_FILE: ${{ runner.temp }}/nd-failed.json
+        with:
+          github-token: ${{ secrets.REVIEWS_REPO_TOKEN }}
+          script: |
+            const { runFileIssues } = require('./.github/scripts/review_issues.cjs');
+            await runFileIssues({
+              github,
+              core,
+              owner: process.env.REVIEWS_REPO_OWNER,
+              repo: process.env.REVIEWS_REPO_NAME,
+              enrichedFile: process.env.ENRICHED_FILE,
+              confirmedFile: process.env.CONFIRMED_FILE,
+              failedFile: process.env.FAILED_FILE,
+              dryRun: false,
+            });
 
       - name: Check for existing auto-inject PR
-        if: steps.gate.outputs.count > 0 && inputs.dry_run != true
+        if: fromJSON(steps.file_issues.outputs.confirmed_count || '0') > 0 && inputs.dry_run != true && github.repository == 'neurodesk/neurodeskedu' && github.ref == 'refs/heads/main'
         id: check_pr
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { runCheckOpenInjectPr } = require('./.github/scripts/review_issues.cjs');
+            await runCheckOpenInjectPr({
+              github,
+              core,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              base: 'main',
+            });
+
+      - name: Inject confirmed UUIDs into notebooks
+        if: steps.check_pr.outputs.skip == 'false' && fromJSON(steps.file_issues.outputs.confirmed_count || '0') > 0 && inputs.dry_run != true && github.repository == 'neurodesk/neurodeskedu' && github.ref == 'refs/heads/main'
+        id: inject
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CONFIRMED_FILE: ${{ steps.file_issues.outputs.confirmed_file }}
         run: |
-          EXISTING=$(gh pr list --state open --json number,url,headRefName --jq '[.[] | select(.headRefName | startswith("review/auto-inject-"))][0].url // empty' 2>/dev/null || true)
-          if [ -n "$EXISTING" ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            # Warn rather than log quietly: this skip leaves the new notebooks
-            # without an nd_review_id, so their pages render no review badge at
-            # all. Review issues still get created (that step is not gated), so
-            # the only symptom is a missing badge — which went unnoticed for two
-            # weeks while an auto-inject PR sat open.
-            echo "::warning::An auto-inject PR is already open ($EXISTING) — skipping UUID injection. New notebooks will have NO review badge until it is merged."
-            {
-              echo "### Review ID injection skipped"
-              echo ""
-              echo "An auto-inject PR is already open: $EXISTING"
-              echo ""
-              echo "Merge it, then run this workflow manually (Actions > Detect new notebooks > Run workflow) so the remaining notebooks get their \`nd_review_id\`. Re-running this run would reuse its old checkout."
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
+          python .github/scripts/review_intake.py inject \
+            --confirmed-file "$CONFIRMED_FILE" \
+            --modified-out "$RUNNER_TEMP/nd-modified.json"
 
       - name: Commit and push branch
-        if: steps.gate.outputs.count > 0 && inputs.dry_run != true && steps.check_pr.outputs.skip != 'true'
+        if: steps.check_pr.outputs.skip == 'false' && fromJSON(steps.inject.outputs.count || '0') > 0 && inputs.dry_run != true && github.repository == 'neurodesk/neurodeskedu' && github.ref == 'refs/heads/main'
         id: pr
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          COUNT: ${{ steps.gate.outputs.count }}
+          COUNT: ${{ steps.inject.outputs.count }}
         run: |
-          BRANCH="review/auto-inject-$(date +%Y%m%d-%H%M%S)"
+          BRANCH="review/auto-inject-$(date -u +%Y%m%d-%H%M%S)"
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          git checkout -b "$BRANCH"
-          git add books/
-
           if git diff --cached --quiet; then
-            echo "No changes to commit."
+            echo "No staged changes to commit."
             echo "pr_created=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
+          git checkout -b "$BRANCH"
 
           git commit -m "Add nd_review_id to ${COUNT} new notebook(s)
 
@@ -330,180 +337,18 @@ jobs:
           echo "pr_url=$PR_URL" >> "$GITHUB_OUTPUT"
           echo "pr_created=true" >> "$GITHUB_OUTPUT"
 
-      # Intentionally NOT gated on steps.check_pr.outputs.skip: an open inject
-      # PR blocks PR creation (to avoid stacking) but must NOT block issue
-      # creation or its prerequisite author lookup (these are gated on CI only,
-      # via the gate step's list). The reconcile step handles
-      # UUID reuse if a later inject run finds an existing issue for the same
-      # source_path. Also looks up authors of held notebooks for the notice
-      # job, so it runs on dry runs, and even if inject/PR steps failed (it only
-      # reads; filing below still needs every earlier step to succeed).
-      - name: Find PR authors for new notebooks
-        if: ${{ !cancelled() && steps.gate.outcome == 'success' }}
-        id: find_authors
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      # Surface any filing failures, quarantined conflicts, or malformed notebooks
+      # as a red workflow run after confirmed items and summaries have been written.
+      - name: Fail if incomplete
+        if: ${{ !cancelled() && (fromJSON(steps.file_issues.outputs.failed_count || '0') > 0 || fromJSON(steps.reconcile.outputs.quarantined_count || '0') > 0 || fromJSON(steps.scan.outputs.malformed_count || '0') > 0) }}
         env:
-          GATED_JSON: ${{ steps.gate.outputs.gated }}
-          HELD_JSON: ${{ steps.gate.outputs.held }}
-        with:
-          script: |
-            const { execFileSync } = require('child_process');
-            const reconciled = JSON.parse(process.env.GATED_JSON);
-            const held = JSON.parse(process.env.HELD_JSON);
-            const enriched = [];
-
-            for (const item of [...reconciled, ...held]) {
-              let prAuthor = null;
-
-              if (!item.issue_exists) {
-                try {
-                  // execFileSync with an argv array — no shell parsing, no injection.
-                  const logOutput = execFileSync(
-                    'git',
-                    ['log', '--diff-filter=A', '--format=%H', '--', `books/${item.source_path}`],
-                    { encoding: 'utf-8' }
-                  ).trim();
-
-                  // git log is newest-first; the most recent add is the one
-                  // being filed now, so take the first line.
-                  const addedSha = logOutput
-                    .split('\n')
-                    .filter(s => s.trim())[0];
-
-                  if (addedSha) {
-                    const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
-                      owner: context.repo.owner,
-                      repo: context.repo.repo,
-                      commit_sha: addedSha,
-                    });
-
-                    const pr = prs[0];
-                    if (pr && pr.user) {
-                      const login = pr.user.login;
-                      const isBot = pr.user.type === 'Bot' || login.endsWith('[bot]');
-                      if (!isBot) {
-                        prAuthor = login;
-                      } else {
-                        core.info(`Skipping bot author ${login} for ${item.source_path}`);
-                      }
-                    }
-                  } else {
-                    core.info(`No adding commit found for ${item.source_path}`);
-                  }
-                } catch (err) {
-                  core.warning(`Could not find PR author for ${item.source_path}: ${err.message}`);
-                }
-              }
-
-              enriched.push({ ...item, pr_author: prAuthor });
-            }
-
-            core.setOutput('enriched', JSON.stringify(enriched.slice(0, reconciled.length)));
-            core.setOutput('held', JSON.stringify(enriched.slice(reconciled.length)));
-
-      - name: Open review issues in reviews repo
-        if: steps.gate.outputs.count > 0 && inputs.dry_run != true
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          REVIEWS_REPO_OWNER: neurodesk
-          REVIEWS_REPO_NAME: neurodeskedu-reviews
-          ENRICHED_JSON: ${{ steps.find_authors.outputs.enriched }}
-        with:
-          github-token: ${{ secrets.REVIEWS_REPO_TOKEN }}
-          script: |
-            const enriched = JSON.parse(process.env.ENRICHED_JSON);
-            const repoOwner = process.env.REVIEWS_REPO_OWNER;
-            const repoName = process.env.REVIEWS_REPO_NAME;
-            const failed = [];
-
-            for (const item of enriched) {
-              if (item.issue_exists) {
-                core.info(
-                  `Issue already exists for ${item.source_path} — ` +
-                  `UUID ${item.review_id} was reused. Skipping issue creation.`
-                );
-                continue;
-              }
-
-              try {
-                const body = [
-                  `### Source path (relative to books/)`,
-                  ``,
-                  item.source_path,
-                  ``,
-                  `### Notes`,
-                  ``,
-                  `Automatically opened by the detect-new-notebooks workflow.`,
-                  ...(item.ci_skipped ? [``, `This notebook is in .github/skip-notebooks.txt, so CI does not execute it.`] : []),
-                  ``,
-                  ``,
-                  `<!-- nd-review`,
-                  `review_id: ${item.review_id}`,
-                  `source_path: ${item.source_path}`,
-                  `-->`,
-                ].join('\n');
-
-                const { data: issue } = await github.rest.issues.create({
-                  owner: repoOwner,
-                  repo: repoName,
-                  title: `Review: ${item.source_path}`,
-                  labels: ['review:queued'],
-                  body: body,
-                });
-
-                core.info(`Created issue #${issue.number} for ${item.source_path}`);
-
-                // Post welcome comment tagging the notebook's PR author
-                if (item.pr_author) {
-                  try {
-                    // Strip backticks from source_path so a malicious filename
-                    // can't break out of the inline code span.
-                    const safeSourcePath = item.source_path.replace(/`/g, '');
-                    const welcomeBody =
-                      `🎊 Congrats @${item.pr_author}! Your notebook ` +
-                      `\`${safeSourcePath}\` is now part of NeurodeskEDU! ` +
-                      `It's currently marked as unreviewed while it waits ` +
-                      `for peer review. Know anyone who'd be a good fit to ` +
-                      `review it? Someone familiar with the method or tooling ` +
-                      `used tends to work best. Drop a name (or a few) below, ` +
-                      `and @stebo85 will take it from there.`;
-
-                    await github.rest.issues.createComment({
-                      owner: repoOwner,
-                      repo: repoName,
-                      issue_number: issue.number,
-                      body: welcomeBody,
-                    });
-                    core.info(
-                      `Posted welcome comment on issue #${issue.number} ` +
-                      `tagging @${item.pr_author}`
-                    );
-                  } catch (err) {
-                    core.warning(
-                      `Welcome comment failed for issue #${issue.number}: ${err.message}`
-                    );
-                  }
-                } else {
-                  core.info(
-                    `No PR author identified for ${item.source_path} — ` +
-                    `skipping welcome comment.`
-                  );
-                }
-              } catch (err) {
-                core.warning(
-                  `Failed to create issue for ${item.source_path}: ${err.message}`
-                );
-                failed.push(item.source_path);
-              }
-              await new Promise(r => setTimeout(r, 1000));
-            }
-
-            if (failed.length > 0) {
-              core.setFailed(
-                `Failed to create ${failed.length} issue(s): ${failed.join(', ')}. ` +
-                `Re-run this workflow to retry.`
-              );
-            }
+          FAILED_COUNT: ${{ steps.file_issues.outputs.failed_count || '0' }}
+          QUARANTINED_COUNT: ${{ steps.reconcile.outputs.quarantined_count || '0' }}
+          MALFORMED_COUNT: ${{ steps.scan.outputs.malformed_count || '0' }}
+          CONFIRMED_COUNT: ${{ steps.file_issues.outputs.confirmed_count || '0' }}
+        run: |
+          echo "::error::Detect new notebooks finished with incomplete items (failed=${FAILED_COUNT}, quarantined=${QUARANTINED_COUNT}, malformed=${MALFORMED_COUNT}; confirmed=${CONFIRMED_COUNT}). See the workflow step summary for per-item recovery details."
+          exit 1
 
   # One rolling issue in THIS repo (label review-held) listing held notebooks.
   # It is open while at least one notebook is held because CI failed, was
@@ -519,7 +364,7 @@ jobs:
     needs: detect
     if: ${{ !cancelled() && needs.detect.outputs.held_known == 'true' }}
     concurrency:
-      group: review-held-notice
+      group: review-held-notice${{ inputs.dry_run == true && '-dry-run' || (github.repository != 'neurodesk/neurodeskedu' || github.ref != 'refs/heads/main') && '-rejected' || '' }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
@@ -530,6 +375,7 @@ jobs:
         env:
           HELD_JSON: ${{ needs.detect.outputs.held }}
           DRY_RUN: ${{ inputs.dry_run == true }}
+          IS_PROD_MAIN: ${{ github.repository == 'neurodesk/neurodeskedu' && github.ref == 'refs/heads/main' }}
         with:
           script: |
             const label = 'review-held';
@@ -538,6 +384,11 @@ jobs:
             const { owner, repo } = context.repo;
             const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             const dryRun = process.env.DRY_RUN === 'true';
+            const isProdMain = process.env.IS_PROD_MAIN === 'true';
+            if (!dryRun && !isProdMain) {
+              core.setFailed('Refusing to update review-held notice outside neurodesk/neurodeskedu refs/heads/main.');
+              return;
+            }
             const held = JSON.parse(process.env.HELD_JSON)
               .sort((a, b) => a.source_path.localeCompare(b.source_path));
             const failing = held.filter(h => h.notify);
