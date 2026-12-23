@@ -1,0 +1,121 @@
+import{u as e}from"./session-DWxDdiB9.js";var t=/^[0-9a-f]{64}$/;function n(e){if(!e||typeof e!=`object`)return;let n=e;if(n.version!==1&&n.version!==2||typeof n.imageId!=`string`||!t.test(n.imageId))return;let r={version:n.version,imageId:n.imageId};return typeof n.size==`number`&&Number.isSafeInteger(n.size)&&n.size>0&&(r.size=n.size),typeof n.blockSize==`number`&&Number.isSafeInteger(n.blockSize)&&n.blockSize>0&&(r.blockSize=n.blockSize),typeof n.pack==`string`&&n.pack.length>0&&(r.pack=n.pack),typeof n.bytes==`number`&&Number.isSafeInteger(n.bytes)&&n.bytes>=0&&(r.bytes=n.bytes),n.menu&&typeof n.menu==`object`&&(r.menu=n.menu),r}function r(e,t){let n=typeof e==`string`?e.endsWith(`/`)?e:`${e}/`:e.href.endsWith(`/`)?e.href:`${e.href}/`,r=new URL(n);return t.version===2?new URL(`neurodesktop-${t.imageId}.erofs`,r).href:`${new URL(`neurodesktop.erofs`,r).href}?image=${t.imageId}`}function i(e,t){return e.byteLength<328?!1:new TextDecoder().decode(e.subarray(256,328))===`NDIMG1:${t}\n`}var a=`neurodesktop.erofs`,o=1<<20,s=48,c=[250,1e3,3e3],l=/^bytes\s+(\d+)-(\d+)\/(\d+)$/i;function u(e){if(!e)return;let t=l.exec(e.trim());if(!t)return;let n=Number(t[1]),r=Number(t[2]),i=Number(t[3]);if(!(!Number.isSafeInteger(n)||!Number.isSafeInteger(r)||!Number.isSafeInteger(i)||n<0||r<n||r>=i))return{start:n,end:r,total:i}}function d(e){if(!e)return!1;let t=e.trim();return t.length>0&&!t.startsWith(`W/`)&&!t.startsWith(`w/`)}function f(e){return e?/(?:^|;)\s*text\/html\b/i.test(e):!1}async function p(e,t,n){if(n?.aborted)throw await e.body?.cancel().catch(()=>{}),n.reason??new DOMException(`Aborted`,`AbortError`);if(!e.body){let r=new Uint8Array(await e.arrayBuffer());if(n?.aborted)throw n.reason??new DOMException(`Aborted`,`AbortError`);if(r.length!==t)throw Error(`Unexpected response body length: got ${r.length} bytes, expected ${t}.`);return r}let r=e.body.getReader(),i=new Uint8Array(t),a=0,o=()=>{r.cancel().catch(()=>{})};n?.addEventListener(`abort`,o,{once:!0});try{for(;;){if(n?.aborted)throw await r.cancel().catch(()=>{}),n.reason??new DOMException(`Aborted`,`AbortError`);let{done:e,value:o}=await r.read();if(n?.aborted)throw await r.cancel().catch(()=>{}),n.reason??new DOMException(`Aborted`,`AbortError`);if(e)break;if(o&&o.byteLength!==0){if(a+o.byteLength>t)throw await r.cancel().catch(()=>{}),Error(`Response body exceeded expected range length (${t} bytes).`);i.set(o,a),a+=o.byteLength}}}finally{n?.removeEventListener(`abort`,o),r.releaseLock()}if(a!==t)throw Error(`Short response body: got ${a} bytes, expected ${t}.`);return i}var m=class extends Error{nonRetryable=!0};function h(e){return e===408||e===429||e>=500&&e<=599}function g(e){if(typeof location>`u`||!location?.href)return!0;try{return new URL(e,location.href).origin===location.origin}catch{return!0}}function _(e,t){return e<=0?Promise.resolve():t?.aborted?Promise.reject(t.reason??new DOMException(`Aborted`,`AbortError`)):new Promise((n,r)=>{let i=()=>{clearTimeout(a),r(t?.reason??new DOMException(`Aborted`,`AbortError`))},a=setTimeout(()=>{t?.removeEventListener(`abort`,i),n()},e);t?.addEventListener(`abort`,i,{once:!0})})}var v=class{chunks=new Map;lifetime=new AbortController;bytes=0;closed=!1;url;size;fetch;etag;expectedImageId;chunkSize;maxCachedChunks;retryDelaysMs;signal;requireContentRange;constructor(e){if(!Number.isSafeInteger(e.size)||e.size<=0)throw Error(`Invalid range file size: ${e.size}`);this.url=e.url,this.size=e.size,this.fetch=e.fetch,this.etag=d(e.etag)?e.etag.trim():void 0,this.expectedImageId=e.expectedImageId,this.chunkSize=e.chunkSize??o,this.maxCachedChunks=e.maxCachedChunks??s,this.retryDelaysMs=e.retryDelaysMs??c,this.signal=e.signal?AbortSignal.any([this.lifetime.signal,e.signal]):this.lifetime.signal,this.requireContentRange=g(this.url)}close(){this.closed||(this.closed=!0,this.lifetime.abort(new DOMException(`Range reader closed`,`AbortError`)),this.chunks.clear())}async fetchChunk(e){let t=e*this.chunkSize,n=Math.min(this.size,t+this.chunkSize)-1,r=n-t+1,i={range:`bytes=${t}-${n}`};this.etag&&(i[`if-range`]=this.etag);let a=this.retryDelaysMs.length+1,o;for(let s=0;s<a;s++){if(this.closed||this.signal.aborted)throw this.signal.reason??new DOMException(`Range reader closed`,`AbortError`);try{let a=await this.fetch(this.url,{headers:i,signal:this.signal});if(this.closed||this.signal.aborted)throw await a.body?.cancel().catch(()=>{}),this.signal.reason??new DOMException(`Range reader closed`,`AbortError`);let s=a.headers.get(`content-type`);if(a.status===200){let i=t===0&&n===this.size-1,o=a.headers.get(`content-length`),c=o===null?void 0:Number(o);if(!i||f(s)||c!==void 0&&c!==r)throw await a.body?.cancel().catch(()=>{}),new m(`HTTP 200 instead of 206 Partial Content for ${this.url} (server ignored Range or image changed).`);let l=await p(a,r,this.signal);if(this.closed||this.signal.aborted)throw this.signal.reason??new DOMException(`Range reader closed`,`AbortError`);return this.verifyChunk0(e,l),this.bytes+=l.length,l}if(a.status===206){if(f(s))throw await a.body?.cancel().catch(()=>{}),new m(`HTML response for range of ${this.url}.`);let i=a.headers.get(`content-range`);if(i!==null){let e=u(i);if(!e||e.start!==t||e.end!==n||e.total!==this.size)throw await a.body?.cancel().catch(()=>{}),new m(`Mismatched Content-Range "${i}" for ${this.url} (expected bytes ${t}-${n}/${this.size}).`)}else if(this.requireContentRange)throw await a.body?.cancel().catch(()=>{}),new m(`Missing Content-Range header on 206 response for ${this.url}.`);let o=await p(a,r,this.signal);if(this.closed||this.signal.aborted)throw this.signal.reason??new DOMException(`Range reader closed`,`AbortError`);return this.verifyChunk0(e,o),this.bytes+=o.length,o}await a.body?.cancel().catch(()=>{});let c=`HTTP ${a.status} for range ${t}-${n} of ${this.url}`;if(!h(a.status))throw new m(c);o=Error(c)}catch(e){if(e instanceof m||this.closed||this.signal.aborted||e instanceof DOMException&&e.name===`AbortError`)throw e;o=e}s<this.retryDelaysMs.length&&await _(this.retryDelaysMs[s],this.signal)}throw o instanceof Error?o:Error(String(o))}verifyChunk0(e,t){if(e===0&&this.expectedImageId&&!i(t,this.expectedImageId))throw new m(`Desktop image identity stamp mismatch for ${this.url} (expected ${this.expectedImageId.slice(0,12)}…).`)}chunk(e){if(this.closed||this.signal.aborted)return Promise.reject(this.signal.reason??new DOMException(`Range reader closed`,`AbortError`));let t=this.chunks.get(e);if(t)return this.chunks.delete(e),this.chunks.set(e,t),t;let n=this.fetchChunk(e);for(n.catch(()=>{this.chunks.get(e)===n&&this.chunks.delete(e)}),this.chunks.set(e,n);this.chunks.size>this.maxCachedChunks;){let e=this.chunks.keys().next().value;if(e===void 0)break;this.chunks.delete(e)}return n}async read(e,t){if(this.closed||this.signal.aborted)throw this.signal.reason??new DOMException(`Range reader closed`,`AbortError`);if(e<0||t<0)throw RangeError(`Invalid read range: offset=${e}, length=${t}`);let n=Math.min(this.size,e+t);if(n<=e)return new Uint8Array;let r=new Uint8Array(n-e),i=Math.floor(e/this.chunkSize),a=Math.floor((n-1)/this.chunkSize),o=await Promise.all(Array.from({length:a-i+1},(e,t)=>this.chunk(i+t)));if(this.closed||this.signal.aborted)throw this.signal.reason??new DOMException(`Range reader closed`,`AbortError`);return o.forEach((t,a)=>{let o=(i+a)*this.chunkSize,s=Math.max(e,o)-o,c=Math.min(n,o+t.length)-o;r.set(t.subarray(s,c),o+s-e)}),r}getattr(e){if(e===`/`||e===``)return{type:`dir`,mode:365};if(e===`/neurodesktop.erofs`)return{type:`file`,mode:292,size:this.size};throw Object.assign(Error(`ENOENT: ${e}`),{code:`ENOENT`})}readdir(){return[{name:a,type:`file`}]}open(e){let t=this.getattr(e);if(t.type!==`file`)throw Object.assign(Error(`EISDIR: ${e}`),{code:`EISDIR`});return{read:(e,t)=>this.read(e,t),getattr:()=>t}}},y=12e4,b=327,x=8192;function S(e){let t=new URL(e,typeof document<`u`?document.baseURI:`http://localhost/`);if(t.pathname.endsWith(`.erofs`))return{baseDir:new URL(`./`,t),directUrl:t.href};let n=t.pathname.endsWith(`/`)?t:new URL(`${t.href}/`);return{baseDir:n,directUrl:new URL(a,n).href}}async function C(e,t,n,r,a){let o=await r(e,{headers:{range:`bytes=0-${b}`},signal:a}),s=o.headers.get(`content-type`);if(o.status!==206||f(s)){await o.body?.cancel().catch(()=>{});return}let c=o.headers.get(`content-range`),l=n;if(c!==null){let e=u(c);if(!e||e.start!==0||e.end!==b||n!==void 0&&e.total!==n){await o.body?.cancel().catch(()=>{});return}l=e.total}else if(g(e)){await o.body?.cancel().catch(()=>{});return}if(!l||!Number.isSafeInteger(l)||l<=b){await o.body?.cancel().catch(()=>{});return}if(!i(await p(o,b+1,a),t))return;let m=o.headers.get(`etag`);return{url:e,size:l,etag:d(m)?m.trim():void 0,imageId:t}}async function w(e,t,n){let r=!1,i;try{let a=await t(e,{headers:{range:`bytes=0-0`},signal:n}),o=a.headers.get(`content-type`),s=a.status,c=a.headers.get(`content-range`),l=a.headers.get(`etag`);if(await a.body?.cancel().catch(()=>{}),s!==206||f(o))return;if(i=d(l)?l.trim():void 0,c!==null){let t=u(c);return t&&t.start===0&&t.end===0&&t.total>0?{url:e,size:t.total,etag:i}:void 0}if(g(e))return;r=!0}catch(e){if(n?.aborted)throw e;return}if(r)try{let r=await t(e,{method:`HEAD`,signal:n}),a=r.ok,o=r.headers.get(`content-type`),s=r.headers.get(`accept-ranges`),c=Number(r.headers.get(`content-length`)),l=r.headers.get(`etag`);return await r.body?.cancel().catch(()=>{}),!a||f(o)||s?.toLowerCase()===`none`||!Number.isSafeInteger(c)||c<=0?void 0:{url:e,size:c,etag:i??(d(l)?l.trim():void 0)}}catch(e){if(n?.aborted)throw e;return}}async function T(e,t,i){let o=[];for(let a of e){if(i?.aborted)throw i.reason??new DOMException(`Aborted`,`AbortError`);let{baseDir:e,directUrl:s}=S(a),c=new URL(`desktop-boot.json`,e).href,l=!1;try{let a=await t(c,{cache:`no-cache`,signal:i});if(a.ok){let s=n(await a.json());if(s){l=!0;let n=r(e,s),a=await C(n,s.imageId,s.size,t,i);if(a)return a;o.push(`${n} (manifest image probe or stamp check failed)`)}else o.push(`${c} (invalid desktop-boot.json schema)`)}else await a.body?.cancel().catch(()=>{})}catch(e){if(i?.aborted)throw e;o.push(`${c} (${e instanceof Error?e.message:String(e)})`)}if(!l)try{let e=await w(s,t,i);if(e)return e;o.push(`${s} (not reachable with HTTP Range support)`)}catch(e){if(i?.aborted)throw e;o.push(`${s} (${e instanceof Error?e.message:String(e)})`)}}let s=o.length?` Checked: ${o.join(`; `)}.`:``;throw Error(`The X server image (${a}) could not be reached.${s} Ensure images/desktop-boot.json and the desktop EROFS image are deployed on this origin.`)}function E(...e){let t=e.filter(e=>!!e);if(t.length!==0)return t.length===1?t[0]:AbortSignal.any(t)}var D=class{vm;options;lifetime=new AbortController;stateListeners=new Set;bootController;_state=`idle`;stopSeq=0;startPromise;stopPromise;restartPromise;restartStopSeq=-1;image;mountedImage;root=`${e}/root`;constructor(e,t={}){this.vm=e,this.options=t}get state(){return this._state}get running(){return this._state===`running`}onStateChange(e){return this.stateListeners.add(e),()=>{this.stateListeners.delete(e)}}setState(e){if(this._state!==e){this._state=e;for(let t of[...this.stateListeners])try{t(e)}catch{}}}start(){if(this._state===`stopped`)return Promise.reject(Error(`The X server has been stopped.`));if(this._state===`running`&&!this.stopPromise)return Promise.resolve();if(this.startPromise)return this.startPromise;let e=this.stopPromise,t=new AbortController;this.bootController=t;let n=(async()=>{if(e&&await e.catch(()=>{}),this._state===`stopped`||this.lifetime.signal.aborted||t.signal.aborted)throw t.signal.reason??new DOMException(`X server start cancelled`,`AbortError`);this._state!==`running`&&(this.setState(`starting`),await this.boot(t))})().finally(()=>{this.bootController===t&&(this.bootController=void 0),this.startPromise===n&&(this.startPromise=void 0)});return this.startPromise=n,n}async boot(t){let n=this.options.startTimeoutMs??y,r=AbortSignal.timeout(n),i=AbortSignal.any([this.lifetime.signal,t.signal,r]),o=this.options.fetch??globalThis.fetch.bind(globalThis),s=this.options.images??[typeof document<`u`?new URL(`./images/`,document.baseURI).href:`./images/`];try{if(await this.teardown(),i.aborted)throw i.reason??new DOMException(`X server boot aborted`,`AbortError`);if((this.mountedImage??this.vm.mounts?.get(`/run/neurodesk-x/image`))?.mounted)throw Error(`Previous X server image mount at ${e}/image is still busy.`);let r=await T(s,o,i);if(i.aborted)throw i.reason??new DOMException(`X server boot aborted`,`AbortError`);this.options.log?.(`X server image: ${r.url} (${Math.round(r.size/2**20)} MiB, read on demand)\n`);let c=performance.now();if(this.image=new v({url:r.url,size:r.size,etag:r.etag,expectedImageId:r.imageId,fetch:o,signal:AbortSignal.any([this.lifetime.signal,t.signal])}),this.mountedImage=await this.vm.mount(`${e}/image`,this.image,{readOnly:!0,timeout:Math.min(6e4,n)}),i.aborted)throw i.reason??new DOMException(`X server boot aborted`,`AbortError`);let l=Array.from(crypto.getRandomValues(new Uint8Array(16)),e=>e.toString(16).padStart(2,`0`)).join(``),u=Math.max(5,Math.ceil(n/200)),d=await this.vm.exec(`/bin/sh`,[`-ec`,`
+            share=${e} cookie=$1 max_iters=$2
+            root=$share/root state=$share/state
+            mkdir -p "$share/lower" "$state" "$root"
+            mount -t erofs -o ro,loop "$share/image/${a}" "$share/lower"
+            mount -t tmpfs tmpfs "$state"
+            mkdir -p "$state/upper" "$state/work"
+            # unkernel's layer (/kw/layer) carries its KMS and input configuration, as when the image boots.
+            mount -t overlay overlay -o "lowerdir=/kw/layer:$share/lower,upperdir=$state/upper,workdir=$state/work" "$root"
+            mount --rbind /dev "$root/dev"
+            mount -t proc proc "$root/proc"
+            mount --rbind /sys "$root/sys"
+            mount -t tmpfs -o mode=1777 tmpfs "$root/tmp"
+            mount -t tmpfs tmpfs "$root/run"
+            mkdir -p "$root/tmp/.X11-unix"
+            mount --bind "$share/X11-unix" "$root/tmp/.X11-unix"
+            # As the desktop's init does: GTK tells a mouse from a touchscreen by the device's name and type.
+            chroot "$root" sed -i -e 's/Identifier "kwinput tablet"/Identifier "kwinput absolute mouse"/' \
+              -e '/Identifier "kwinput absolute mouse"/a\\    Option "TypeName" "MOUSE"' /etc/X11/xorg.conf.d/20-kw-input.conf
+            # unkernel's KMS configuration without page flips: a window covering the
+            # screen (a maximized splash) made Present flip, and the scanout froze.
+            chroot "$root" sed '/AccelMethod/a\\\tOption "PageFlip" "false"' /etc/X11/kw-kms.conf >"$root/etc/X11/neurodesk-kms.conf"
+            # One desktop, and app windows maximized to fill the Display tab.
+            chroot "$root" sed -e 's|<number>4</number>|<number>1</number>|' \
+              -e 's|<applications>|<applications><application type="normal"><maximized>yes</maximized></application>|' \
+              /etc/xdg/openbox/rc.xml >"$root/etc/neurodesk-openbox.xml"
+            : >"$share/auth/Xauthority"
+            chroot "$root" xauth -q -f /run/Xauthority add :0 MIT-MAGIC-COOKIE-1 "$cookie"
+            cp "$root/run/Xauthority" "$share/auth/Xauthority"
+            chmod 644 "$share/auth/Xauthority"
+            chroot "$root" /usr/bin/env LIBGL_KOPPER_DISABLE=1 setsid /usr/lib/xorg/Xorg :0 -config neurodesk-kms.conf \
+              -nolisten tcp -nocursor -noreset -auth /run/Xauthority </dev/null >"$share/Xorg.log" 2>&1 &
+            xorg_pid=$!
+            printf '%s\n' "$xorg_pid" >"$share/xorg.pid"
+            export DISPLAY=:0 XAUTHORITY=/run/Xauthority
+            i=0
+            until chroot "$root" xdpyinfo >/dev/null 2>&1; do
+              i=$((i + 1))
+              if [ "$i" -gt "$max_iters" ] || ! kill -0 "$xorg_pid" 2>/dev/null; then
+                tail -40 "$share/Xorg.log" >&2 || true
+                exit 1
+              fi
+              sleep 0.2
+            done
+            chroot "$root" xsetroot -solid '#2b2f36' || true
+            chroot "$root" /usr/bin/env HOME=/root setsid openbox --config-file /etc/neurodesk-openbox.xml </dev/null >"$share/openbox.log" 2>&1 &
+            openbox_pid=$!
+            printf '%s\n' "$openbox_pid" >"$share/openbox.pid"
+            # Wait for Openbox to finish startup and publish _NET_CLIENT_LIST (written after
+            # theme/desktop init and SubstructureRedirect setup) so the first launched GUI
+            # client can never map unmanaged before Openbox enters its event loop.
+            # Reuses i from the Xorg readiness loop so both waits share max_iters.
+            until chroot "$root" xprop -root _NET_CLIENT_LIST 2>/dev/null | grep -q 'window id #'; do
+              i=$((i + 1))
+              if [ "$i" -gt "$max_iters" ] || ! kill -0 "$xorg_pid" 2>/dev/null || ! kill -0 "$openbox_pid" 2>/dev/null; then
+                tail -40 "$share/openbox.log" "$share/Xorg.log" >&2 || true
+                exit 1
+              fi
+              sleep 0.2
+            done
+          `,`sh`,l,String(u)],{timeout:n,signal:i});if(d.exitCode!==0)throw Error(`The X server did not start: ${d.stderr.trim()||`exit ${d.exitCode}`}`);if(this._state===`stopped`||this.lifetime.signal.aborted||t.signal.aborted)throw t.signal.reason??new DOMException(`X server stopped during startup`,`AbortError`);this.setState(`running`),this.options.log?.(`X server ready in ${((performance.now()-c)/1e3).toFixed(1)} s (${this.imageMiB()} MiB of the image read)\n`)}catch(e){throw this._state!==`stopped`&&this.setState(`idle`),await this.teardown().catch(()=>{}),r.aborted&&!this.lifetime.signal.aborted&&!t.signal.aborted?Error(`The X server timed out after ${Math.round(n/1e3)} s.`):e}}async teardown(){this.image?.close(),this.image=void 0;let t=async()=>{await this.vm.exec(`/bin/sh`,[`-c`,`
+              share=${e}
+              root=$share/root state=$share/state
+              pids=""
+              for pf in "$share/openbox.pid" "$share/xorg.pid"; do
+                if [ -f "$pf" ]; then
+                  pid=$(cat "$pf" 2>/dev/null || true)
+                  if [ -n "$pid" ]; then
+                    pids="$pids $pid"
+                    kill -TERM -- -"$pid" "$pid" 2>/dev/null || true
+                  fi
+                  rm -f "$pf"
+                fi
+              done
+              if [ -n "$pids" ]; then
+                for _ in 1 2 3 4 5; do
+                  alive=0
+                  for pid in $pids; do kill -0 "$pid" 2>/dev/null && alive=1; done
+                  [ "$alive" -eq 0 ] && break
+                  sleep 0.1
+                done
+                for pid in $pids; do
+                  kill -KILL -- -"$pid" "$pid" 2>/dev/null || true
+                done
+                for _ in 1 2 3 4 5 6 7 8 9 10; do
+                  alive=0
+                  for pid in $pids; do kill -0 "$pid" 2>/dev/null && alive=1; done
+                  [ "$alive" -eq 0 ] && break
+                  sleep 0.1
+                done
+              fi
+              # Catch any detached child still chrooted into $root.
+              for proc_root in /proc/[0-9]*/root; do
+                target=$(readlink "$proc_root" 2>/dev/null || true)
+                case "$target" in
+                  "$root"|"$root"/*)
+                    cpid=\${proc_root#/proc/}
+                    cpid=\${cpid%/root}
+                    kill -KILL "$cpid" 2>/dev/null || true
+                    ;;
+                esac
+              done
+              rm -f "$share/X11-unix/X0" "$share/auth/Xauthority"
+              for m in "$root/tmp/.X11-unix" "$root/run" "$root/tmp" "$root/sys" "$root/proc" "$root/dev" "$root" "$state" "$share/lower"; do
+                umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null || true
+              done
+              if command -v losetup >/dev/null 2>&1; then
+                losetup -a 2>/dev/null | while IFS=: read -r dev rest; do
+                  case "$rest" in
+                    *"$share/image"*) losetup -d "$dev" 2>/dev/null || true ;;
+                  esac
+                done
+              fi
+            `],{timeout:1e4}).catch(()=>{})};await t();let n=this.mountedImage??this.vm.mounts?.get(`/run/neurodesk-x/image`);if(n){this.mountedImage=n;for(let e=0;e<6&&n.mounted;e++){try{if(await n.unmount({timeout:1e4}),!n.mounted)break}catch{}e<5&&(await new Promise(e=>setTimeout(e,200)),await t())}n.mounted&&(await this.vm.exec(`/bin/sh`,[`-c`,`umount -l "${e}/image" 2>/dev/null || true`],{timeout:5e3}).catch(()=>{}),await n.unmount({timeout:1e4}).catch(()=>{})),n.mounted||(this.mountedImage=void 0)}else await this.vm.exec(`/bin/sh`,[`-c`,`umount "${e}/image" 2>/dev/null || true`],{timeout:5e3}).catch(()=>{})}stop(){return this.stopSeq++,this.stopInternal()}stopInternal(){if(this.bootController?.abort(new DOMException(`X server stopped`,`AbortError`)),this._state===`stopped`)return Promise.resolve();if(this.stopPromise)return this.stopPromise;let t=(async()=>{if(this.bootController?.abort(new DOMException(`X server stopped`,`AbortError`)),this.startPromise&&await this.startPromise.catch(()=>{}),await this.teardown(),this._state!==`stopped`&&this.setState(`idle`),(this.mountedImage??this.vm.mounts?.get(`/run/neurodesk-x/image`))?.mounted)throw Error(`X server image mount at ${e}/image is still busy after stop attempts.`)})().finally(()=>{this.stopPromise===t&&(this.stopPromise=void 0)});return this.stopPromise=t,t}get hasActiveMount(){return!!(this.mountedImage??this.vm.mounts?.get(`/run/neurodesk-x/image`))?.mounted}restart(){if(this._state===`stopped`||this.lifetime.signal.aborted)return Promise.reject(Error(`The X server has been stopped.`));if(this.restartPromise&&this.restartStopSeq===this.stopSeq)return this.restartPromise;let e=this.stopSeq,t=(async()=>{if(await this.stopInternal(),this.lifetime.signal.aborted||this.state===`stopped`)throw Error(`The X server has been stopped.`);if(this.stopSeq!==e)throw new DOMException(`X server restart cancelled by stop`,`AbortError`);await this.start()})().finally(()=>{this.restartPromise===t&&(this.restartPromise=void 0)});return this.restartStopSeq=e,this.restartPromise=t,t}async dispose(){this._state!==`stopped`&&(this.stopSeq++,this.setState(`stopped`),this.bootController?.abort(new DOMException(`X server disposed`,`AbortError`)),this.lifetime.abort(new DOMException(`X server disposed`,`AbortError`)),this.startPromise&&await this.startPromise.catch(()=>{}),this.stopPromise&&await this.stopPromise.catch(()=>{}),await this.teardown().catch(()=>{}),this.stateListeners.clear())}async pasteText(e,t){if(!this.running)throw Error(`The X server is not running.`);if(!e)return;let n=new TextEncoder().encode(e);if(n.byteLength>8192)throw Error(`Paste payload (${n.byteLength} bytes) exceeds the ${x} byte limit.`);let r=``;for(let e=0;e<n.byteLength;e++)r+=String.fromCharCode(n[e]);let i=btoa(r),a=await this.x([`/bin/sh`,`-c`,`if ! command -v xdotool >/dev/null 2>&1; then echo "xdotool is not installed in the desktop image" >&2; exit 127; fi; printf "%s" "$1" | base64 -d | xdotool type --clearmodifiers --delay 1 --file -`,`sh`,i],t);if(a.exitCode!==0)throw Error(a.stderr.trim()||`Paste failed (exit ${a.exitCode})`)}imageMiB(){return Math.round((this.image?.bytes??0)/2**20)}x(e,t){let n=E(this.lifetime.signal,t);return this.vm.exec(`chroot`,[this.root,...e],{env:{DISPLAY:`:0`,XAUTHORITY:`/run/Xauthority`},signal:n})}async resized(e){this.running&&await this.x([`/bin/sh`,`-c`,`xrandr >/dev/null && xrandr --output Virtual-1 --auto`],e).catch(()=>{})}async windows(e){return this.running?(await this.x([`/bin/sh`,`-c`,`
+          for id in $(xprop -root _NET_CLIENT_LIST | sed -n 's/.*# //p' | tr -d ,); do
+            props=$(xprop -id "$id" _NET_WM_NAME WM_NAME 2>/dev/null) || continue
+            title=$(printf '%s\\n' "$props" | sed -n 's/^[A-Z_]*([A-Z0-9_]*) = "\\(.*\\)"$/\\1/p' | head -1)
+            printf '%s\\t%s\\n' "$id" "$title"
+          done
+        `],e)).stdout.split(`
+`).filter(Boolean).map(e=>{let[t,n=``]=e.split(`	`);return{id:t,title:n}}):[]}};export{D as XServer};

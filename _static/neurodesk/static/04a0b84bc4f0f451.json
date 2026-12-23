@@ -1,0 +1,27 @@
+[
+ {
+  "sha256": "005b9e53563a5f876a553c4d15cc3be780d83c088e2b57f7d39e02eaaf6343fd",
+  "reason": "Julia compiles CLEAR-SWI the first time it runs, which did not finish within 30 minutes on the browser's emulated CPU. Run this step in Neurodesk on a computer or in the cloud.",
+  "outputs": [
+   {
+    "name": "stdout",
+    "output_type": "stream",
+    "text": "Loading magnitude and phase data...\nComputing SWI...\nCreating minimum intensity projection...\nSaving outputs...\nDone! Output saved to ~/neurodesktop-storage/swi-demo/\n"
+   }
+  ]
+ },
+ {
+  "sha256": "07e3c5ab3a017d6237cc2cf3c14891ebcfa142876decac80ba313902c20e81a1",
+  "reason": "It shows swi.nii, which the CLEAR-SWI step above makes outside the browser.",
+  "outputs": [
+   {
+    "data": {
+     "text/html": "<iframe src=\"/edu/_static/widgets/a73f71bad1f7873717c26cae.html\" data-nd-widget=\"a73f71bad1f7873717c26cae\" sandbox=\"allow-scripts\" credentialless title=\"Interactive notebook output\" width=\"100%\" height=\"620\" loading=\"lazy\"></iframe>"
+    },
+    "execution_count": 5,
+    "metadata": {},
+    "output_type": "execute_result"
+   }
+  ]
+ }
+]

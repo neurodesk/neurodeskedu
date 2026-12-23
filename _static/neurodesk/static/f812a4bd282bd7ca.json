@@ -1,0 +1,58 @@
+[
+ {
+  "sha256": "de25d491e45fa6a2fbebf3de74dadde8db7e98741b076985a31e854c4bef2775",
+  "reason": "FreeSurfer has no arm64 build yet. The output below was recorded on Neurodesk.",
+  "outputs": []
+ },
+ {
+  "sha256": "d0f2ba51b90a38eb8f4bec254f8f7cd1ea91c4395833a3d31fcadfa5f04d527d",
+  "reason": "FreeSurfer has no arm64 build yet. The output below was recorded on Neurodesk.",
+  "outputs": [
+   {
+    "data": {
+     "text/plain": [
+      "['fsl/6.0.7.8', 'freesurfer/7.4.1', 'ants/2.5.3']"
+     ]
+    },
+    "execution_count": 9,
+    "metadata": {},
+    "output_type": "execute_result"
+   }
+  ]
+ },
+ {
+  "sha256": "7a727cc998439df0aa0edbca4517677f1e0e8701faf0317ebd9ac97a47750e40",
+  "reason": "FreeSurfer has no arm64 build yet. The output below was recorded on Neurodesk.",
+  "outputs": [
+   {
+    "name": "stdout",
+    "output_type": "stream",
+    "text": "freesurfer-linux-centos8_x86_64-7.4.1-20230613-7eb8460\n"
+   }
+  ]
+ },
+ {
+  "sha256": "82f3f3c22e90169cbb02398bb9e2055da1e93a021944c469f385a663c803754e",
+  "reason": "FreeSurfer has no arm64 build yet. The output below was recorded on Neurodesk.",
+  "outputs": [
+   {
+    "name": "stdout",
+    "output_type": "stream",
+    "text": "FSL: 6.0.7.8\nFreeSurfer: freesurfer-linux-centos8_x86_64-7.4.1-20230613-7eb8460\nANTs: ANTs Version: 2.5.3-g98bf76d\n"
+   }
+  ]
+ },
+ {
+  "sha256": "29d2f9905bc614b962f72a3da11aef0b0a682180e80fbf2566dc53c13e0d1891",
+  "reason": "FreeSurfer has no arm64 build yet. The output below was recorded on Neurodesk.",
+  "outputs": [
+   {
+    "name": "stdout",
+    "output_type": "stream",
+    "text": [
+     "mri_info freesurfer 7.4.1\n"
+    ]
+   }
+  ]
+ }
+]
