@@ -36,6 +36,28 @@ pages:
     data:
       # PyBIDS reads file names and JSON sidecars only; the images stay as placeholders.
       maxFileMB: 1
+  examples/workflows/nipype_short.ipynb:
+    static:
+      - match: spm.Normalize12()
+        reason: >-
+          SPM12 has no arm64 build yet. Run this step in Neurodesk on a computer
+          or in the cloud.
+      - match: view_slices_3d(brain_full, slice_nbr=50
+        reason: It plots wsub-01_ses-01_7T_T1w_defaced.nii, which the SPM12 step above makes outside the browser.
+      - match: '[{"path": "./wsub-01_ses-01_7T_T1w_defaced.nii"}]'
+        reason: It shows wsub-01_ses-01_7T_T1w_defaced.nii, which the SPM12 step above makes outside the browser.
+  examples/workflows/nipype_full.ipynb:
+    static:
+      - match: wf_preproc.run('MultiProc')
+        reason: >-
+          Running FSL MCFLIRT motion correction on a 4D fMRI run takes over 15 minutes
+          on the browser's emulated CPU. Run this step in Neurodesk on a computer or in the cloud.
+      - match: wf_preproc.run()
+        reason: >-
+          Running FSL MCFLIRT motion correction on a 4D fMRI run takes over 15 minutes
+          on the browser's emulated CPU. Run this step in Neurodesk on a computer or in the cloud.
+      - match: "! tree output/working_dir/preproc/results"
+        reason: It lists output/working_dir/preproc/results, which the MCFLIRT workflow above makes outside the browser.
   examples/electrophysiology/eeg_with_mne.ipynb:
     host: mne
     python: /opt/miniconda-latest/envs/mne-*/bin/python
