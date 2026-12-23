@@ -343,13 +343,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18728772",
     "website_url": "https://neurodesk.org/edu/examples/workflows/nipype_short.html",
     "concept_recid": "18728772",
-    "record_id": "23215555",
+    "record_id": "25555838",
     "content_type": "notebook",
-    "checksum": "3344fe14f5d1d1f2b706cd55e5714e27",
+    "checksum": "bfd18f5294b7ce9b9668b8e1736dd785",
     "authors": [
       "Steffen Bollmann"
     ],
-    "updated_at": "2026-10-07T14:34:01Z"
+    "updated_at": "2026-12-23T07:00:54Z"
   },
   "books/examples/diffusion_imaging/DIPY_2.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728774",
