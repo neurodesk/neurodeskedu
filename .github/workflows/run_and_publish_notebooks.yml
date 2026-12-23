@@ -1958,7 +1958,7 @@ jobs:
           # Fail closed if ci-data exists on origin but cannot be fetched or read, so a
           # transient lookup error never drops the baseline for --guard-update or leaves
           # a 0-byte reviews.json behind.
-          CI_DATA_REF=$(git ls-remote --heads origin ci-data)
+          CI_DATA_REF=$(git ls-remote --heads origin refs/heads/ci-data)
           if [ -n "$CI_DATA_REF" ]; then
             git fetch --no-tags origin ci-data
             git rev-parse --verify --quiet 'FETCH_HEAD^{commit}' >/dev/null

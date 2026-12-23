@@ -704,7 +704,7 @@ def _provenance_changed(registry: Dict[str, Any], prev_reviews: Dict[str, Any]) 
         prev_entry = prev_reviews.get(review_id)
         if not isinstance(prev_entry, dict):
             return True
-        if "author_trusted" not in prev_entry or prev_entry["author_trusted"] != entry.get("author_trusted"):
+        if prev_entry.get("author_trusted") != entry.get("author_trusted"):
             return True
     return False
 

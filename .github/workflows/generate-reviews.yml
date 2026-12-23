@@ -72,7 +72,7 @@ jobs:
           # Fetch ci-data so we compare against the last deployed snapshot.
           # Fail closed if ci-data exists on origin but cannot be fetched or read,
           # rather than silently dropping the baseline that --guard-update compares against.
-          CI_DATA_REF=$(git ls-remote --heads origin ci-data)
+          CI_DATA_REF=$(git ls-remote --heads origin refs/heads/ci-data)
           PREV_FILE="$RUNNER_TEMP/reviews-prev.json"
           rm -f "$RUNNER_TEMP/reviews.json" "$PREV_FILE"
           PREV_HASH=""
@@ -186,7 +186,7 @@ jobs:
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          CI_DATA_REF=$(git ls-remote --heads origin ci-data)
+          CI_DATA_REF=$(git ls-remote --heads origin refs/heads/ci-data)
           if [ -n "$CI_DATA_REF" ]; then
             git fetch --no-tags origin ci-data
             git rev-parse --verify --quiet 'FETCH_HEAD^{commit}' >/dev/null

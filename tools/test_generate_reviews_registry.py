@@ -473,6 +473,11 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             registry.should_update(new, old)
         self.assertTrue(registry.should_update(new, old, allow_degradation=True))
+        legacy = deepcopy(old)
+        for entry in legacy["reviews"].values():
+            entry.pop("author_trusted", None)
+        self.assertFalse(registry.should_update(legacy, deepcopy(legacy)))
+        self.assertTrue(registry.should_update(old, legacy))
         for key, value in (("version", 3), ("source", {}), ("reviews", {"review-1": {}})):
             self.assertFalse(registry.semantically_equal(old, dict(new, **{key: value})))
 
