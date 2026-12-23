@@ -944,13 +944,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.24722885",
     "website_url": "https://neurodesk.org/edu/examples/workflows/protoqc.html",
     "concept_recid": "24722885",
-    "record_id": "24739555",
+    "record_id": "25556341",
     "content_type": "notebook",
-    "checksum": "65a7784522397c15e573d952d168f417",
+    "checksum": "342912374d2517f9a882913c8626d7ad",
     "authors": [
       "Steffen Bollmann"
     ],
-    "updated_at": "2026-12-02T06:03:39Z"
+    "updated_at": "2026-12-23T07:14:40Z"
   },
   "books/examples/structural_imaging/histo2mri.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.24915442",
