@@ -18,10 +18,10 @@ requests, or discussions.**
 Instead, please report them privately using one of the following methods:
 
 1. **GitHub Private Vulnerability Reporting (preferred):** Open a private
-   advisory via the **Security** tab of `neurodesk/neurodeskedu` →
+   advisory via the **Security and quality** tab of `neurodesk/neurodeskedu` →
    **Advisories** → **Report a vulnerability**.
-2. **Direct contact:** Reach out to the Neurodesk team via
-   <https://neurodesk.org/contact/>.
+2. **Email:** Write to [mail.neurodesk@gmail.com](mailto:mail.neurodesk@gmail.com) or
+   [scigetorg@gmail.com](mailto:scigetorg@gmail.com).
 
 Please include:
 
