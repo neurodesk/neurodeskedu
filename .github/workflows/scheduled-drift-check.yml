@@ -32,6 +32,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: scheduled-drift-check
+  cancel-in-progress: false
+
 jobs:
   # 1. First-Saturday guard: the cron fires weekly; run the corpus only on the
   #    first Saturday of the month so the cadence is effectively monthly.
