@@ -20,7 +20,7 @@ on:
         default: true
 
 concurrency:
-  group: cleanup-hf-branches
+  group: cleanup-hf-branches-${{ inputs.dry_run && github.run_id || 'apply' }}
   cancel-in-progress: false
 
 permissions:

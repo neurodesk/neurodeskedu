@@ -33,7 +33,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: scheduled-drift-check
+  group: scheduled-drift-check-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'schedule' }}
   cancel-in-progress: false
 
 jobs:
