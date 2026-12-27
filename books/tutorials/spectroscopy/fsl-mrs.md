@@ -117,7 +117,7 @@ In the **left Overlay list**, use the **eye icons (2)** to hide the **residual**
 
 ![Inspect an internally referenced NAA+NAAG map and its fitted spectrum](/static/tutorials/spectroscopy/fsl-mrs/metabolite-map-annotated.svg)
 
-Move through voxels inside the mask and check the fit, residual and QC maps together. Concentration values depend on referencing, model and acquisition assumptions; use the [FSL-MRS fitting documentation](https://pages.fmrib.ox.ac.uk/fsl/fsl_mrs/fitting.html) before interpreting them quantitatively.
+Move through voxels inside the mask and check the fit, residual and QC maps together. Concentration values depend on referencing, model and acquisition assumptions; use the [FSL-MRS fitting documentation](https://pages.fmrib.ox.ac.uk/fsl/fsl_mrs/fitting_mrsi.html) before interpreting them quantitatively.
 
 ## Source and credit
 
