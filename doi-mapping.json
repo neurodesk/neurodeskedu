@@ -379,13 +379,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18728778",
     "website_url": "https://neurodesk.org/edu/examples/spectroscopy/lcmodel.html",
     "concept_recid": "18728778",
-    "record_id": "25375216",
+    "record_id": "25685577",
     "content_type": "notebook",
-    "checksum": "daee54808ee5224b41cfeb11cead49c6",
+    "checksum": "eaadba4de7d3561c808fb7e643df58ea",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-12-18T08:50:25Z"
+    "updated_at": "2026-12-27T11:46:10Z"
   },
   "books/examples/structural_imaging/FSL_course_bet.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728780",
@@ -932,13 +932,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.23547007",
     "website_url": "https://neurodesk.org/edu/tutorials/spectroscopy/fsl-mrs.html",
     "concept_recid": "23547007",
-    "record_id": "23547008",
+    "record_id": "25685604",
     "content_type": "tutorial",
-    "checksum": "8bc62629831e0bf8c9747bc00d7b2e17",
+    "checksum": "1812ce6d72855d8079dae9d2eff72bd7",
     "authors": [
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2026-10-21T21:15:37Z"
+    "updated_at": "2026-12-27T11:46:21Z"
   },
   "books/examples/workflows/protoqc.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.24722885",
