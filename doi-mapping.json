@@ -464,14 +464,14 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18728794",
     "website_url": "https://neurodesk.org/edu/examples/electrophysiology/eeg_with_mne.html",
     "concept_recid": "18728794",
-    "record_id": "23215648",
+    "record_id": "25848693",
     "content_type": "notebook",
-    "checksum": "728f152a64858b262cc0dfce4b1432a3",
+    "checksum": "80bb43bdeeead68fa87dd4333f663f6a",
     "authors": [
       "Angela Renton",
       "Monika Doerig"
     ],
-    "updated_at": "2026-10-07T14:35:38Z"
+    "updated_at": "2026-12-31T21:07:22Z"
   },
   "books/tutorials/about_neurodesk/RISE_slideshow.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728796",
