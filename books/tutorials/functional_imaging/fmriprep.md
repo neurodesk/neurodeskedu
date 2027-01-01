@@ -50,7 +50,7 @@ In JupyterLab, open a Launcher tab with the **+** button. Under **Neurodesk**, s
 
 ### Open fMRIPrep
 
-In the bottom-left Applications menu, select **Neurodesk (1) → Functional Imaging (2) → fmriprep (3) → fmriprep 25.2.6 (4)**. The four numbers match the screenshot below.
+In the bottom-left Applications menu, select **Neurodesk (1) → Functional Imaging (2) → fmriprep (3) → fmriprep 25.2.8 (4)**. The four numbers match the screenshot below, which was taken when 25.2.6 was the newest version.
 
 ![Neurodesk application categories on the current desktop](https://raw.githubusercontent.com/neurodesk/media/neurodesk-shared-gui-controls-2026-10-20/screenshots/neurodesk/launch-fmriprep-guide.png)
 

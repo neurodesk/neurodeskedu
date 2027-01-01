@@ -85,16 +85,16 @@ Ask your license administrator for the correct `network.lic` file and place it i
 
 ## Call Neurodesk tools from MATLAB
 
-Add the chosen tool's Neurodesk wrapper directory to MATLAB's execution path. The older FSL 6.0.7.4 image used in this tutorial has been disabled by its maintainers. The following FSL 6.0.7.8 wrapper was verified in the current instance.
+Add the chosen tool's Neurodesk wrapper directory to MATLAB's execution path. Neurodesk retires older FSL versions, so use one that is still available. This example uses FSL 6.0.7.24.
 
 In the **MATLAB Command Window**, run:
 
 ```matlab
-setenv("PATH", "/cvmfs/neurodesk.ardc.edu.au/containers/fsl_6.0.7.8_20240913:" + getenv("PATH"));
+setenv("PATH", "/cvmfs/neurodesk.ardc.edu.au/containers/fsl_6.0.7.24_20261202:" + getenv("PATH"));
 system('fslmaths');
 ```
 
-Prepending the directory makes this wrapper take precedence over older FSL entries. Calling `fslmaths` without arguments prints its usage information; its nonzero exit status in this case is expected.
+Prepending the directory makes this wrapper take precedence over older FSL entries. Calling `fslmaths` without arguments prints its usage information; its nonzero exit status in this case is expected. The screenshot shows the same command with FSL 6.0.7.8, which has since been retired.
 
 ![FSL usage displayed in the MATLAB Command Window](/static/tutorials/programming/matlab/fslmaths-from-matlab.jpg)
 
@@ -104,7 +104,7 @@ To process an image, pass the arguments inside the command string, for example:
 status = system('fslmaths /path/to/input.nii.gz -mul 1 /home/jovyan/neurodesktop-storage/matlab-fsl-test.nii.gz');
 ```
 
-Replace `/path/to/input.nii.gz` with an existing image. `status = 0` indicates success. This image-copy operation was tested from the GUI and its output matched the input voxel for voxel.
+Replace `/path/to/input.nii.gz` with an existing image. `status = 0` indicates success. This image-copy operation was tested from the MATLAB GUI with FSL 6.0.7.8 and from a terminal with FSL 6.0.7.24. Both outputs matched the input voxel for voxel.
 
 ## Change keyboard shortcuts
 
