@@ -7,6 +7,33 @@ from pathlib import Path
 import nbformat
 from nbclient import NotebookClient
 
+LMOD_ERROR = "Lmod has detected the following error"
+
+
+class ModuleLoadError(RuntimeError):
+    """A notebook cell asked for a module that Lmod could not load."""
+
+
+def check_module_load(cell, cell_index, execute_reply):
+    """Stop at a failed module load.
+
+    `await module.load(...)` only prints Lmod's error, so without this check the
+    notebook carries on and fails later with "command not found".
+    """
+    text = "".join(o.text for o in cell.outputs if o.output_type == "stream")
+    if LMOD_ERROR not in text:
+        return
+    details = text[text.index(LMOD_ERROR):].strip()
+    if "are unknown" in details:
+        hint = (
+            "The module is not in the Neurodesk module tree on CVMFS. If it was released recently, "
+            "wait until it is published there and re-run this job. Otherwise check its name and version."
+        )
+    else:
+        hint = "Lmod could not load the module. See its message below."
+    print(f"::error title=Module load failed::Cell {cell_index}: {hint}", flush=True)
+    raise ModuleLoadError(f"Cell {cell_index}: {hint}\n\n{cell.source}\n\n{details}")
+
 
 def execute_notebook(path, *, publication_pass=False, timeout=43200):
     path = Path(path).resolve()
@@ -29,6 +56,7 @@ def execute_notebook(path, *, publication_pass=False, timeout=43200):
         allow_errors=False,
         force_raise_errors=True,
         resources={"metadata": {"path": str(path.parent)}},
+        on_cell_executed=check_module_load,
     )
     try:
         client.execute()

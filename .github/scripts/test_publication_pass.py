@@ -8,7 +8,7 @@ import unittest
 import nbformat
 from nbclient.exceptions import CellExecutionError
 
-from execute_notebook import execute_notebook
+from execute_notebook import ModuleLoadError, execute_notebook
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -126,6 +126,24 @@ subprocess = SimpleNamespace(run=run)
         execute_notebook(self.path, timeout=30)
         execute_notebook(self.path, publication_pass=True, timeout=30)
         self.assertEqual(nbformat.read(self.path, 4).cells[0].metadata.tags, ["skip-execution"])
+
+    def test_failed_module_load_stops_before_the_next_cell(self):
+        # Lmod's own wording, printed by module.load() without raising.
+        messages = {
+            "wait until it is published": 'The following module(s) are unknown:\n"protoqc/0.3.0"\n',
+            "Neurodesk retired fsl_6.0.7.19": "\nfsl/.retired-6.0.7.19: Neurodesk retired fsl_6.0.7.19 from CVMFS.\n",
+        }
+        for expected, message in messages.items():
+            with self.subTest(expected=expected):
+                output = f"Lmod has detected the following error: {message}"
+                self.save([
+                    nbformat.v4.new_code_cell(f"print({output!r})"),
+                    nbformat.v4.new_code_cell('from pathlib import Path; Path("should-not-run").touch()'),
+                ])
+                with self.assertRaisesRegex(ModuleLoadError, expected):
+                    execute_notebook(self.path, timeout=30)
+                self.assertFalse((self.root / "should-not-run").exists())
+                self.assertIn("Lmod has detected", nbformat.read(self.path, 4).cells[0].outputs[0].text)
 
 
 if __name__ == "__main__":
