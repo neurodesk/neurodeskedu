@@ -23,7 +23,7 @@ By the end of this tutorial you will be able to:
 - Inspect spectra, fitted signals and metabolite maps in FSLeyes.
 :::
 
-Tested in Neurodesk with **FSL 6.0.7.23**, **FSL-MRS 2.4.16** and **FSLeyes 1.20.1**.
+Tested with the Neurodesk container for **FSL 6.0.7.24**, which includes **FSL-MRS 2.5.0** and **FSLeyes 1.20.2**. The screenshots were taken with FSL 6.0.7.23.
 
 This worked example adapts Will Clarke's **Example MRSI fitting** notebook supplied with FSL-MRS. The input is already reconstructed spectroscopy data; it does not demonstrate reconstruction from scanner raw data. The archive includes the matching basis spectra, water reference, mask and structural segmentation.
 
@@ -39,7 +39,7 @@ Open a **Neurodesktop terminal** using the terminal icon in its bottom panel. Pa
 mkdir -p ~/neurodesktop-storage/fsl-mrs-demo
 unzip -nq ~/Downloads/fsl_mrs-2.1.0.zip -d ~/neurodesktop-storage/fsl-mrs-demo
 cd ~/neurodesktop-storage/fsl-mrs-demo/fsl_mrs-2.1.0/example_usage
-ml fsl/6.0.7.23
+ml fsl/6.0.7.24
 ls example_data/example_mrsi
 ```
 
@@ -71,9 +71,9 @@ Download [run_fsl_mrsi.sh](/static/tutorials/spectroscopy/fsl-mrs/run_fsl_mrsi.s
 bash ~/Downloads/run_fsl_mrsi.sh
 ```
 
-The script checks the input folder, loads **fsl/6.0.7.23**, creates tissue-fraction images in the MRSI grid, then fits the **96 masked voxels**. It writes to **MRSI/fsl_mrsi_fit** and stops if that output folder already exists, preserving previous results.
+The script checks the input folder, loads **fsl/6.0.7.24**, creates tissue-fraction images in the MRSI grid, then fits the **96 masked voxels**. It writes to **MRSI/fsl_mrsi_fit** and stops if that output folder already exists, preserving previous results.
 
-The serial fit took approximately **39 minutes** in the tested instance. Wait for the shell prompt to return before checking the output.
+The serial fit took **26 to 39 minutes** in our tests. Wait for the shell prompt to return before checking the output.
 
 It uses the original example's metabolite combinations and macromolecule groups with the current baseline syntax, **`--baseline poly,2`**. Read the downloadable script to see the complete command.
 

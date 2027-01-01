@@ -13,7 +13,7 @@ if [[ -e MRSI/fsl_mrsi_fit ]]; then
     exit 1
 fi
 
-ml fsl/6.0.7.23
+ml fsl/6.0.7.24
 mkdir -p MRSI
 mrsi_segment -o MRSI -a example_data/example_mrsi/T1.anat \
     example_data/example_mrsi/mrsi.nii.gz
