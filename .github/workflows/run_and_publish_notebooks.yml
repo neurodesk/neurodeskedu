@@ -998,7 +998,7 @@ jobs:
                 echo "--- Potential failure lines from execution log ---"
                 grep -nEi "ERROR|Traceback|Exception|CellExecutionError|CalledProcessError|No such file|not found" "$LOG_FILE" | tail -n 80 || true
                 echo "--- Last 80 lines from execution log ---"
-                tail -n 80 "$LOG_FILE" || true
+                tail -n 80 "$LOG_FILE" | sed "/^::error/d" || true  # already annotated above
                 exit "${NBEXEC_RC}"
               fi
               
@@ -1149,7 +1149,7 @@ jobs:
             else
               NBEXEC_RC=$?
               echo "::error::Second pass execution failed for $NOTEBOOK_PATH (exit code ${NBEXEC_RC})"
-              tail -n 50 "$LOG_FILE" || true
+              tail -n 50 "$LOG_FILE" | sed "/^::error/d" || true  # already annotated above
               exit "${NBEXEC_RC}"
             fi
           '

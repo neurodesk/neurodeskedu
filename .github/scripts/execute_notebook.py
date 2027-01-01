@@ -20,8 +20,13 @@ def check_module_load(cell, cell_index, execute_reply):
     `await module.load(...)` only prints Lmod's error, so without this check the
     notebook carries on and fails later with "command not found".
     """
-    text = "".join(o.text for o in cell.outputs if o.output_type == "stream")
-    if LMOD_ERROR not in text:
+    # Join each stream separately: stdout can arrive in the middle of Lmod's stderr message.
+    streams = {}
+    for output in cell.outputs:
+        if output.output_type == "stream":
+            streams[output.name] = streams.get(output.name, "") + output.text
+    text = next((text for text in streams.values() if LMOD_ERROR in text), None)
+    if text is None:
         return
     details = text[text.index(LMOD_ERROR):].strip()
     if "are unknown" in details:
@@ -31,7 +36,6 @@ def check_module_load(cell, cell_index, execute_reply):
         )
     else:
         hint = "Lmod could not load the module. See its message below."
-    print(f"::error title=Module load failed::Cell {cell_index}: {hint}", flush=True)
     raise ModuleLoadError(f"Cell {cell_index}: {hint}\n\n{cell.source}\n\n{details}")
 
 
@@ -73,4 +77,8 @@ if __name__ == "__main__":
     parser.add_argument("--publication-pass", action="store_true")
     parser.add_argument("--timeout", type=int, default=43200)
     args = parser.parse_args()
-    execute_notebook(args.notebook, publication_pass=args.publication_pass, timeout=args.timeout)
+    try:
+        execute_notebook(args.notebook, publication_pass=args.publication_pass, timeout=args.timeout)
+    except ModuleLoadError as error:
+        print(f"::error title=Module load failed::{str(error).splitlines()[0]}", flush=True)
+        raise
