@@ -1,14 +1,18 @@
 """Exercise real notebook control cells across two fresh kernels, without imaging tools."""
 
+from contextlib import redirect_stdout
 from copy import deepcopy
+from io import StringIO
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
 import nbformat
 from nbclient.exceptions import CellExecutionError
 
-from execute_notebook import execute_notebook
+from execute_notebook import ModuleLoadError, execute_notebook
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -126,6 +130,40 @@ subprocess = SimpleNamespace(run=run)
         execute_notebook(self.path, timeout=30)
         execute_notebook(self.path, publication_pass=True, timeout=30)
         self.assertEqual(nbformat.read(self.path, 4).cells[0].metadata.tags, ["skip-execution"])
+
+    def test_failed_module_load_stops_before_the_next_cell(self):
+        # Lmod's own wording, printed by module.load() without raising.
+        messages = {
+            "wait until it is published": 'The following module(s) are unknown:\n"protoqc/0.3.0"\n',
+            "Neurodesk retired fsl_6.0.7.19": "\nfsl/.retired-6.0.7.19: Neurodesk retired fsl_6.0.7.19 from CVMFS.\n",
+        }
+        for expected, message in messages.items():
+            with self.subTest(expected=expected):
+                # Lmod writes to stderr. Other output can arrive in the middle of its message.
+                self.save([
+                    nbformat.v4.new_code_cell(
+                        "import sys\n"
+                        "print('Lmod has detected ', end='', file=sys.stderr, flush=True)\n"
+                        "print('unrelated stdout', flush=True)\n"
+                        f"print({'the following error: ' + message!r}, file=sys.stderr, flush=True)"
+                    ),
+                    nbformat.v4.new_code_cell('from pathlib import Path; Path("should-not-run").touch()'),
+                ])
+                printed = StringIO()
+                with redirect_stdout(printed), self.assertRaisesRegex(ModuleLoadError, expected) as caught:
+                    execute_notebook(self.path, timeout=30)
+                self.assertNotIn("unrelated stdout", str(caught.exception).split("\n\n", 2)[2])
+                # Only the command line may annotate the run, or passing tests would show errors.
+                self.assertNotIn("::error", printed.getvalue())
+                self.assertFalse((self.root / "should-not-run").exists())
+                self.assertIn("Lmod has detected", nbformat.read(self.path, 4).cells[0].outputs[0].text)
+
+    def test_command_line_annotates_a_failed_module_load_once(self):
+        self.save([nbformat.v4.new_code_cell("print('Lmod has detected the following error: \\nno')")])
+        script = Path(__file__).with_name("execute_notebook.py")
+        result = subprocess.run([sys.executable, str(script), str(self.path)], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((result.stdout + result.stderr).count("::error title=Module load failed::Cell 0:"), 1)
 
 
 if __name__ == "__main__":
