@@ -1249,26 +1249,102 @@ test('fileReviewIssues: create_new for tutorials/ uses and repairs tutorial-revi
   assert.equal(result.confirmed[0].action, 'created_repaired_label');
 });
 
-test('reconcileCandidates: defers recent open tutorial-review:queued issue without block', () => {
-  const recent = makeIssue(80, {
+test('reconcileCandidates: defers recent open tutorial-review:queued issue without block (trusted and untrusted) and tie-breaks queued aliases by highest issue number', () => {
+  const recentTrusted = makeIssue(80, {
     state: 'open',
     labels: ['tutorial-review:queued'],
     created_at: RECENT_ISO,
     includeBlock: false,
     form_path: 'tutorials/about_neurodesk/pending.ipynb',
   });
+  const recentUntrusted = makeIssue(81, {
+    state: 'open',
+    labels: ['tutorial-review:queued'],
+    author_association: 'NONE',
+    created_at: RECENT_ISO,
+    includeBlock: false,
+    form_path: 'tutorials/about_neurodesk/pending_ext.ipynb',
+  });
+  const queuedLow = makeIssue(50, {
+    state: 'open',
+    labels: ['review:queued'],
+    review_id: UUID_2,
+    source_path: 'tutorials/about_neurodesk/dup.ipynb',
+  });
+  const tutorialHigh = makeIssue(60, {
+    state: 'open',
+    labels: ['tutorial-review:queued'],
+    review_id: UUID_2,
+    source_path: 'tutorials/about_neurodesk/dup.ipynb',
+  });
   const { reconciled, quarantined, deferred } = reconcileCandidates({
-    candidates: [{ source_path: 'tutorials/about_neurodesk/pending.ipynb', review_id: UUID_1 }],
-    issues: [recent],
+    candidates: [
+      { source_path: 'tutorials/about_neurodesk/pending.ipynb', review_id: UUID_1 },
+      { source_path: 'tutorials/about_neurodesk/pending_ext.ipynb', review_id: UUID_3 },
+      { source_path: 'tutorials/about_neurodesk/dup.ipynb', review_id: UUID_4 },
+    ],
+    issues: [recentTrusted, recentUntrusted, queuedLow, tutorialHigh],
     owners: {},
     nowMs: NOW_MS,
   });
-  assert.equal(reconciled.length, 1);
   assert.equal(reconciled[0].disposition, 'defer_pending_metadata');
   assert.deepEqual(reconciled[0].issue_numbers, [80]);
+  assert.equal(reconciled[1].disposition, 'defer_pending_metadata');
+  assert.deepEqual(reconciled[1].issue_numbers, [81]);
+  assert.equal(reconciled[2].disposition, 'reuse');
+  assert.equal(reconciled[2].issue_number, 60);
   assert.equal(quarantined.length, 0);
-  assert.equal(deferred.length, 1);
-  assert.equal(deferred[0].source_path, 'tutorials/about_neurodesk/pending.ipynb');
+  assert.equal(deferred.length, 2);
+});
+
+test('fileReviewIssues: reuse + needs_label_repair for tutorials/ repairs with tutorial-review:queued', async () => {
+  const core = makeCore();
+  const repairedLabels = [];
+  let repaired = false;
+  const github = {
+    rest: {
+      issues: {
+        get: async () => ({
+          data: makeIssue(251, {
+            state: 'open',
+            labels: repaired ? ['tutorial-review:queued'] : [],
+            author_association: 'MEMBER',
+            review_id: UUID_1,
+            source_path: 'tutorials/phase_processing/unlabeled.ipynb',
+          }),
+        }),
+        addLabels: async ({ labels }) => {
+          repairedLabels.push(labels);
+          repaired = true;
+          return { data: labels.map((name) => ({ name })) };
+        },
+      },
+    },
+  };
+
+  const result = await fileReviewIssues({
+    github,
+    core,
+    owner: 'o',
+    repo: 'r',
+    delayMs: 0,
+    readRetryDelayMs: 0,
+    candidates: [
+      {
+        source_path: 'tutorials/phase_processing/unlabeled.ipynb',
+        review_id: UUID_1,
+        disposition: 'reuse',
+        issue_number: 251,
+        issue_labels: [],
+        needs_label_repair: true,
+      },
+    ],
+  });
+
+  assert.deepEqual(repairedLabels, [['tutorial-review:queued']]);
+  assert.equal(result.failed.length, 0);
+  assert.equal(result.confirmed.length, 1);
+  assert.equal(result.confirmed[0].action, 'reused_repaired_label');
 });
 
 // ---------------------------------------------------------------------------

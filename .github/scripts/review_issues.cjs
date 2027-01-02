@@ -52,16 +52,18 @@ const OPEN_ELIGIBLE_LABELS = new Set([
   ...REGISTRY_BLESSED_LABELS,
 ]);
 
-// Precedence mirrors tools/generate_reviews_registry.py (lower index = stronger).
-const LABEL_PRECEDENCE = [
-  'review:stale',
-  'reviewed',
-  'review:accepted',
-  'review:in-progress',
-  'review:in progress',
-  'review:queued',
-  'tutorial-review:queued',
-];
+// Precedence mirrors tools/generate_reviews_registry.py (lower rank = stronger;
+// aliases mapping to the same registry state share a rank so tie-breaking by
+// highest issue number matches the registry).
+const LABEL_RANK = new Map([
+  ['review:stale', 0],
+  ['reviewed', 1],
+  ['review:accepted', 1],
+  ['review:in-progress', 2],
+  ['review:in progress', 2],
+  ['review:queued', 3],
+  ['tutorial-review:queued', 3],
+]);
 
 const RETRYABLE_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
 const DEFAULT_MAX_PAGES = 50;
@@ -369,10 +371,10 @@ function hasLabel(labelsLower, targetSet) {
 }
 
 function bestLabelRank(labelsLower) {
-  let best = LABEL_PRECEDENCE.length;
+  let best = 4;
   for (const label of labelsLower) {
-    const idx = LABEL_PRECEDENCE.indexOf(label);
-    if (idx !== -1 && idx < best) best = idx;
+    const rank = LABEL_RANK.get(label);
+    if (rank !== undefined && rank < best) best = rank;
   }
   return best;
 }
@@ -698,8 +700,8 @@ function classifyIssueForPath(parsed, { nowMs, pendingMetadataWindowMs }) {
     }
 
     // Open trusted issue with valid canonical nd-review block but no review
-    // lifecycle label: can be repaired via additive addLabels('review:queued')
-    // on retry (recovering from a previous create whose initial label dropped).
+    // lifecycle label: can be repaired via additive addLabels (initial queued
+    // label) on retry (recovering from a previous create whose label dropped).
     return { bucket: 'needs_label_repair', needsLabelRepair: true };
   }
 
@@ -1410,7 +1412,7 @@ async function fileReviewIssues({
 
         // Repair ONLY when the live issue is open, trusted, matches createdNumber/UUID/path,
         // has a valid labels array, and carries NO lifecycle labels (i.e. GitHub silently
-        // dropped the initial review:queued label).
+        // dropped the initial queued label).
         if (!check.ok) {
           const identityCheck = verifyLiveIssueMatchesCandidate(verifiedIssue, item, {
             expectedIssueNumber: createdNumber,
@@ -1468,7 +1470,7 @@ async function fileReviewIssues({
           issue_url: verifiedIssue.html_url || issue.html_url || null,
         });
         core.warning(
-          `GitHub dropped initial review:queued label on newly created issue #${createdNumber} for ${item.source_path}; ` +
+          `GitHub dropped initial ${initialLabel} label on newly created issue #${createdNumber} for ${item.source_path}; ` +
             `repaired via addLabels. Note: on-issue-opened.yml does not replay on addLabels, so the initialisation summary comment will be absent.`
         );
       }
@@ -1705,7 +1707,9 @@ async function runReconcile({
     if (item.disposition === 'reuse') {
       core.info(
         `Reusing UUID ${item.review_id} from issue #${item.issue_number} for ${item.source_path}` +
-          (item.needs_label_repair ? ' (review:queued label repair required)' : '')
+          (item.needs_label_repair
+            ? ` (${initialQueuedLabelForPath(item.source_path)} label repair required)`
+            : '')
       );
     } else if (item.disposition === 'create_new') {
       core.info(`No existing review issue for ${item.source_path} — will create new issue after CI gate.`);
@@ -1727,7 +1731,7 @@ async function runReconcile({
       '',
       '### Deferred notebooks (pending review issue metadata)',
       '',
-      'These notebooks already have a recent open `review:queued` issue whose `<!-- nd-review -->` metadata block has not been written yet. Neither an issue nor an `nd_review_id` was created; the next run will pick them up once initialization finishes (or quarantine them if initialization fails).',
+      'These notebooks already have a recent open queued (`review:queued` or `tutorial-review:queued`) issue whose `<!-- nd-review -->` metadata block has not been written yet. Neither an issue nor an `nd_review_id` was created; the next run will pick them up once initialization finishes (or quarantine them if initialization fails).',
       '',
       '| Notebook | Issues | Reason |',
       '|---|---|---|',
@@ -1801,7 +1805,7 @@ async function runFileIssues({
       '',
       '### Label repair notices',
       '',
-      '`review:queued` was dropped on initial issue creation and repaired via `addLabels`. Because `on-issue-opened.yml` does not replay on `addLabels`, the automatic initialisation summary comment is absent on these issues:',
+      'An initial queued label (`review:queued` or `tutorial-review:queued`) was dropped on initial issue creation and repaired via `addLabels`. Because `on-issue-opened.yml` does not replay on `addLabels`, the automatic initialisation summary comment is absent on these issues:',
       '',
       ...labelRepairs.map(
         (r) => `- \`${escapeMarkdownCell(r.source_path)}\` → #${r.issue_number}`
