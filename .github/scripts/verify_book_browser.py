@@ -2,10 +2,13 @@
 """Verify section lists, menus, downloads, redirects, and optional saved widgets."""
 
 import argparse
+import copy
 from pathlib import Path, PurePosixPath
 import re
 from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
+
+from build_book import strip_outputs
 
 
 def verify_section_navigation(page, url: str, routes: dict[str, str]) -> None:
@@ -102,6 +105,8 @@ def verify(url: str, executable: str | None, widgets: bool, screenshot: str | No
         assert fetched.ok, "Raw download failed"
         raw = fetched.json()
         assert "nd-launch" not in str(raw), "Download includes generated controls"
+        assert any(cell["cell_type"] == "code" for cell in raw["cells"]), "Download has no code cells"
+        assert raw == strip_outputs(copy.deepcopy(raw)), "Download still contains saved outputs"
         page.keyboard.press("Escape")
 
         toc = page.locator(".myst-toc:visible")

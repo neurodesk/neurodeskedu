@@ -815,6 +815,26 @@ def externalize_shared_images(built: Path) -> int:
     return len(set(replacements.values()))
 
 
+def strip_outputs(notebook: dict) -> dict:
+    """Drops saved results from a notebook in place, keeping its source, cell metadata and IDs."""
+    for cell in notebook["cells"]:
+        if cell["cell_type"] == "code":
+            cell["outputs"] = []
+            cell["execution_count"] = None
+    notebook.get("metadata", {}).pop("widgets", None)
+    return notebook
+
+
+def export_source(source: Path, target: Path) -> None:
+    """Writes the download copy of a page. The rendered page already shows a notebook's outputs."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if source.suffix == ".ipynb":
+        notebook = strip_outputs(json.loads(source.read_text(encoding="utf-8")))
+        target.write_text(json.dumps(notebook, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    else:
+        shutil.copyfile(source, target)
+
+
 def install_runtime(built: Path, routes: dict, runtime_pages: dict,
                     runtime_source: Path | None = None) -> None:
     """Puts the browser runtime where MyST's Thebe looks for its lite kernel, for the interactive pages."""
@@ -894,9 +914,7 @@ def finish(stage: Path, raw: Path, output: Path, pages: list[Path], settings: di
         # Keep stylesheet URLs identical to MyST's serialized client data. Rewriting
         # only the HTML head causes React hydration errors on every fresh page load.
         page.write_text(text.replace("</head>", "".join(tags) + "</head>", 1))
-        target = built / "_sources" / source
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(raw / source, target)
+        export_source(raw / source, built / "_sources" / source)
 
     aliases = {p.with_suffix("").as_posix(): p.as_posix() for p in pages}
     aliases.update(settings.get("redirects", {}))
@@ -929,7 +947,7 @@ def finish(stage: Path, raw: Path, output: Path, pages: list[Path], settings: di
         print(f"Preserved {lossless_images} lossless tutorial PNGs")
     (built / ".nojekyll").touch()
     (built / "neurodesk-pages.json").write_text(json.dumps(routes, indent=2) + "\n")
-    # Lossless recompression saves about a third of the figure bytes. _sources stays byte-identical.
+    # Lossless recompression saves about a third of the figure bytes. _sources is left alone.
     pngs = [p for p in built.rglob("*.png") if p.relative_to(built).parts[0] != "_sources"]
     with ProcessPoolExecutor() as pool:
         list(pool.map(optimize_png, pngs))

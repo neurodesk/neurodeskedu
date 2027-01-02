@@ -31,11 +31,11 @@ jobs:
     name: Prune stale HF branches
     if: github.repository == 'neurodesk/neurodeskedu'
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0  # Need all branches for comparison
           persist-credentials: false
 
       - name: Install dependencies
@@ -65,14 +65,16 @@ jobs:
 
           # Get GitHub branches (remote)
           result = subprocess.run(
-              ["git", "branch", "-r", "--format=%(refname:short)"],
+              ["git", "ls-remote", "--heads", "origin"],
               capture_output=True, text=True, check=True
           )
           gh_branches = {
-              line.replace("origin/", "")
-              for line in result.stdout.strip().split("\n")
-              if line.strip()
+              line.split("\t", 1)[1].removeprefix("refs/heads/")
+              for line in result.stdout.splitlines()
           }
+          # An incomplete listing would make live branches look stale.
+          if "main" not in gh_branches:
+              raise SystemExit("::error::GitHub branch listing does not include main; not comparing branches")
           print(f"\nGitHub branches ({len(gh_branches)}):")
           for b in sorted(gh_branches):
               print(f"  - {b}")

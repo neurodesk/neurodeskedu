@@ -12,8 +12,10 @@
 
   function sync() {
     const header = document.querySelector(".myst-fm-block-header");
-    // Adding nodes before React hydrates the header would make hydration fail.
-    if (!header || !Object.keys(header).some((key) => key.startsWith("__reactFiber"))) return;
+    // Adding nodes before React hydrates the header would make hydration fail. Hydration need not
+    // change the DOM, so the observer can miss it: check again until it is done.
+    if (!header) return;
+    if (!Object.keys(header).some((key) => key.startsWith("__reactFiber"))) return schedule();
     const links = [...document.querySelectorAll(".nd-launch a[href]")];
     const interactive = Boolean(document.querySelector(".nd-interactive"));
     const power = document.querySelector(".myst-jp-nb-toolbar-power-btn");
@@ -58,7 +60,20 @@
     header.append(menu);
   }
 
-  setInterval(sync, 250);
+  // Re-apply after the page changes, at most once per 250 ms, so an idle tab never wakes up.
+  let timer;
+  function schedule() {
+    timer ??= setTimeout(() => {
+      timer = undefined;
+      sync();
+    }, 250);
+  }
+  // Observe the document itself: React can replace the whole <html> element.
+  new MutationObserver(schedule).observe(document, {
+    subtree: true, childList: true, attributes: true, attributeFilter: ["aria-label", "class", "href"],
+  });
+  addEventListener("popstate", schedule);
+  sync();
   document.addEventListener("click", (event) => {
     for (const menu of document.querySelectorAll(".nd-launch-menu[open]")) {
       if (!menu.contains(event.target)) menu.open = false;

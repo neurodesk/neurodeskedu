@@ -143,6 +143,7 @@ jobs:
     name: Setup Environment
     if: inputs.use_notebook_cache != true
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -254,21 +255,6 @@ jobs:
           fi
           echo "Using image: $IMAGE"
 
-
-      # --- Pip Cache Warmer ---
-      - name: Cache Conda/Python dependencies
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ github.workspace }}/.cache/pip
-          key: pip-book-${{ hashFiles('requirements-book.txt', '.github/requirements-ci-publish.txt', 'books/myst.yml', 'books/publishing.yml') }}
-
-      - name: Install Dependencies (Warm Cache)
-        env:
-          PIP_CACHE_DIR: ${{ github.workspace }}/.cache/pip
-        run: |
-          mkdir -p "$PIP_CACHE_DIR"
-          pip install -r requirements-book.txt -r .github/requirements-ci-publish.txt
-
   # ---------------------------------------------------------------------------
   # SELECT NOTEBOOKS: Determine which notebooks to run (changed or manually selected)
   # ---------------------------------------------------------------------------
@@ -276,6 +262,7 @@ jobs:
     name: Select Notebooks to Run
     if: inputs.use_notebook_cache != true
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -719,10 +706,12 @@ jobs:
           '
 
       - name: Re-own /opt/conda for runtime pip (skipped on heavy pool to avoid overlay copy-up)
-        # chown -R copies the whole conda tree up into the container overlay (~4 GB on
-        # metacopy=off), exhausting the heavy pool docker-lib disk and ENOSPCing the big FEAT
-        # notebooks. Those notebooks only pip-install packages already baked into the image
-        # (no-op), so they do not need a writable conda; skip the re-own for them.
+        # Re-own directories, not files. Installing, upgrading and removing packages creates, renames
+        # and unlinks files, which needs write access to the directory, not to the file. chown on
+        # every file would copy the whole conda tree up into the container overlay (metacopy=off).
+        # conda-meta/history is the one exception: mamba refuses to install unless it can write it.
+        # The heavy pool is tight on docker-lib disk and its notebooks only pip-install packages
+        # already baked into the image (no-op), so skip the re-own there.
         if: ${{ !contains(fromJson(needs.setup.outputs.heavy_notebooks), matrix.notebooks) }}
         run: |
           docker exec --user root "$CONTAINER_NAME" bash -c '
@@ -730,8 +719,8 @@ jobs:
             CONDA_OWNER=$(stat -c %u /opt/conda 2>/dev/null || echo unknown)
             echo "jovyan uid=$JOV_UID gid=$JOV_GID ; /opt/conda owner uid=$CONDA_OWNER"
             if [ "$CONDA_OWNER" != "$JOV_UID" ]; then
-                echo "Re-owning /opt/conda to jovyan ($JOV_UID:$JOV_GID)..."
-                chown -R "$JOV_UID:$JOV_GID" /opt/conda || echo "chown /opt/conda exit $?"
+                echo "Re-owning /opt/conda directories to jovyan ($JOV_UID:$JOV_GID)..."
+                find /opt/conda \( -type d -o -path /opt/conda/conda-meta/history \) -exec chown "$JOV_UID:$JOV_GID" {} + || echo "chown /opt/conda exit $?"
                 echo "after: /opt/conda owner uid=$(stat -c %u /opt/conda)"
             else
                 echo "/opt/conda already owned by jovyan; no chown needed"
@@ -1391,6 +1380,7 @@ jobs:
     needs: [run-notebooks]
     if: ${{ always() && (needs.run-notebooks.result == 'success' || needs.run-notebooks.result == 'failure') && inputs.diagnostic_mode != true && inputs.drift_check != true && inputs.use_notebook_cache != true }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
     continue-on-error: true
@@ -1437,6 +1427,7 @@ jobs:
       inputs.drift_check != true &&
       startsWith(github.ref, 'refs/heads/review/pr-')
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write
@@ -1495,6 +1486,7 @@ jobs:
     needs: [run-notebooks]
     if: ${{ needs.run-notebooks.result == 'success' && github.ref == 'refs/heads/main' && inputs.drift_check != true && inputs.diagnostic_mode != true }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 60
     permissions:
       contents: write
     concurrency:
@@ -1683,8 +1675,11 @@ jobs:
   publish-pages:
     name: Build & Publish to GitHub Pages
     needs: [run-notebooks, setup, publish-dois]
-    if: ${{ always() && inputs.drift_check != true && (needs.run-notebooks.result == 'success' || needs.run-notebooks.result == 'skipped' || needs.run-notebooks.result == 'failure') }}
+    # Only main deploys. Other branches skip the build (test-book.yml builds the book on pull
+    # requests); dispatch this workflow on a branch to build it there without deploying.
+    if: ${{ always() && inputs.drift_check != true && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && (needs.run-notebooks.result == 'success' || needs.run-notebooks.result == 'skipped' || needs.run-notebooks.result == 'failure') }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 45
     permissions:
       contents: write
     # Serialize publish jobs per branch to prevent race conditions on gh-pages. GitHub keeps
@@ -1736,13 +1731,16 @@ jobs:
           sudo chown $USER $BASE_PATH/tmp
 
 
-      - name: Restore Conda/Python dependencies cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          path: ${{ github.workspace }}/.cache/pip
-          key: pip-book-${{ hashFiles('requirements-book.txt', 'books/myst.yml', 'books/publishing.yml') }}
-          restore-keys: |
-            pip-book-
+          python-version: '3.15'
+          cache: 'pip'
+          cache-dependency-path: |
+            requirements-book.txt
+            .github/requirements-ci-publish.txt
+
+      - name: Install publisher dependencies
+        run: python -m pip install -q -r .github/requirements-ci-publish.txt
 
       - name: Download all executed notebook artifacts
         if: ${{ inputs.use_notebook_cache != true }}
@@ -1770,7 +1768,6 @@ jobs:
           STRICT_CACHE: ${{ inputs.use_notebook_cache == true }}
         run: |
           echo "========== Backfilling missing notebooks from HuggingFace =========="
-          pip install -q -r .github/requirements-ci-publish.txt
 
           python3 << 'PYEOF'
           import json
@@ -1950,7 +1947,6 @@ jobs:
           HF_REPO: neurodeskorg/neurodeskedu
           HF_BRANCH: ${{ github.ref_name }}
         run: |
-          pip install -q -r .github/requirements-ci-publish.txt
           python3 .github/scripts/offload_widget_volumes.py --book books
 
       - name: Fetch doi-mapping.json and reviews.json from ci-data branch
@@ -2050,10 +2046,6 @@ jobs:
               sys.exit(1)
           print(f"Verified review registry: {len(data['reviews'])} entries")
           PYEOF
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15'
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
