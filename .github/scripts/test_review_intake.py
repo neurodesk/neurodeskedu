@@ -375,7 +375,7 @@ process.stdout.write(JSON.stringify(res.reconciled));
         self.assertEqual([item["source_path"] for item in reused], ["examples/a.ipynb", "examples/b.ipynb", "examples/c.ipynb"])
         expected_states = {
             UUID_1: "queued",
-            UUID_2: "unreviewed",  # trusted tutorial-review:queued stays preserved and renders unreviewed
+            UUID_2: "queued",  # trusted tutorial-review:queued maps to queued
             UUID_3: "reviewed",
         }
         for item in reused:
