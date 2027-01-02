@@ -179,16 +179,6 @@
       "enabled": false
     },
     {
-      "description": "Hold: no tagged ggseg release (up to v2.2.1) works with the unreleased S7 ggseg.formats dev that the R-magic fMRI tutorial can pull in (\"Can't get S7 properties with `$`\"). That includes the pinned v2.1.1, so a ggseg bump alone is not a fix. Lift this once upstream tags a post-S7 ggseg release and the notebook runs with it.",
-      "matchDatasources": [
-        "github-tags"
-      ],
-      "matchPackageNames": [
-        "ggseg/ggseg"
-      ],
-      "enabled": false
-    },
-    {
       "description": "SPM12 releases are numbered r<revision> (e.g. r7771), which loose versioning cannot parse.",
       "matchDatasources": [
         "custom.neurodesk-modules"
@@ -251,21 +241,6 @@
       ],
       "depNameTemplate": "dipy",
       "datasourceTemplate": "pypi"
-    },
-    {
-      "description": "R package installed from a GitHub tag in the R-magic tutorial (code cells only).",
-      "customType": "regex",
-      "managerFilePatterns": [
-        "/^books/.+\\.ipynb$/"
-      ],
-      "matchStringsStrategy": "recursive",
-      "matchStrings": [
-        "\\n {3}\"cell_type\": \"code\",[\\s\\S]*?\\n {3}\"source\": (?:\\[(?:\\s*\"(?:[^\"\\\\]|\\\\.)*\",?)*\\s*\\]|\"(?:[^\"\\\\]|\\\\.)*\")",
-        "\\n {3}\"source\": (?:\\[(?:\\s*\"(?:[^\"\\\\]|\\\\.)*\",?)*\\s*\\]|\"(?:[^\"\\\\]|\\\\.)*\")",
-        "remotes::install_github\\(\\\\\"ggseg/ggseg\\\\\", ref = \\\\\"(?<currentValue>v[^\"\\\\]+)\\\\\""
-      ],
-      "depNameTemplate": "ggseg/ggseg",
-      "datasourceTemplate": "github-tags"
     },
     {
       "description": "cdnjs assets referenced from notebook cell source (never from outputs).",
