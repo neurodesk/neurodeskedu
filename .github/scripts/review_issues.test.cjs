@@ -1186,6 +1186,91 @@ test('fileReviewIssues: reuse with tutorial-review:queued live-verifies and conf
   assert.equal(result.confirmed[0].action, 'reused');
 });
 
+test('fileReviewIssues: create_new for tutorials/ uses and repairs tutorial-review:queued', async () => {
+  const core = makeCore();
+  const createdLabels = [];
+  const repairedLabels = [];
+  let repaired = false;
+  const github = {
+    rest: {
+      issues: {
+        create: async ({ labels, body }) => {
+          createdLabels.push(labels);
+          return {
+            data: {
+              number: 250,
+              state: 'open',
+              html_url: 'https://github.com/o/r/issues/250',
+              author_association: 'MEMBER',
+              labels: [],
+              body,
+            },
+          };
+        },
+        get: async () => ({
+          data: makeIssue(250, {
+            state: 'open',
+            labels: repaired ? ['tutorial-review:queued'] : [],
+            author_association: 'MEMBER',
+            review_id: UUID_1,
+            source_path: 'tutorials/about_neurodesk/new_tutorial.ipynb',
+          }),
+        }),
+        addLabels: async ({ labels }) => {
+          repairedLabels.push(labels);
+          repaired = true;
+          return { data: labels.map((name) => ({ name })) };
+        },
+        createComment: async () => ({ data: { id: 1 } }),
+      },
+    },
+  };
+
+  const result = await fileReviewIssues({
+    github,
+    core,
+    owner: 'o',
+    repo: 'r',
+    delayMs: 0,
+    readRetryDelayMs: 0,
+    candidates: [
+      {
+        source_path: 'tutorials/about_neurodesk/new_tutorial.ipynb',
+        review_id: UUID_1,
+        disposition: 'create_new',
+      },
+    ],
+  });
+
+  assert.deepEqual(createdLabels, [['tutorial-review:queued']]);
+  assert.deepEqual(repairedLabels, [['tutorial-review:queued']]);
+  assert.equal(result.failed.length, 0);
+  assert.equal(result.confirmed.length, 1);
+  assert.equal(result.confirmed[0].action, 'created_repaired_label');
+});
+
+test('reconcileCandidates: defers recent open tutorial-review:queued issue without block', () => {
+  const recent = makeIssue(80, {
+    state: 'open',
+    labels: ['tutorial-review:queued'],
+    created_at: RECENT_ISO,
+    includeBlock: false,
+    form_path: 'tutorials/about_neurodesk/pending.ipynb',
+  });
+  const { reconciled, quarantined, deferred } = reconcileCandidates({
+    candidates: [{ source_path: 'tutorials/about_neurodesk/pending.ipynb', review_id: UUID_1 }],
+    issues: [recent],
+    owners: {},
+    nowMs: NOW_MS,
+  });
+  assert.equal(reconciled.length, 1);
+  assert.equal(reconciled[0].disposition, 'defer_pending_metadata');
+  assert.deepEqual(reconciled[0].issue_numbers, [80]);
+  assert.equal(quarantined.length, 0);
+  assert.equal(deferred.length, 1);
+  assert.equal(deferred[0].source_path, 'tutorials/about_neurodesk/pending.ipynb');
+});
+
 // ---------------------------------------------------------------------------
 // checkOpenInjectPr tests (paginated, same-repo, fail-closed)
 // ---------------------------------------------------------------------------

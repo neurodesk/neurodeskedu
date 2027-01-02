@@ -188,14 +188,41 @@ class RegistryTests(unittest.TestCase):
 
     def test_closed_reviews_keep_only_reviewed_and_stale(self):
         rows = [issue(n, label, state="CLOSED") for n, label in [
-            (56, "review:in-progress"), (49, "review:queued"), (1, "other"),
-            (2, "reviewed"), (3, "review:accepted"), (4, "review:stale"),
+            (56, "review:in-progress"), (49, "review:queued"), (52, "tutorial-review:queued"),
+            (1, "other"), (2, "reviewed"), (3, "review:accepted"), (4, "review:stale"),
         ]]
         audit = registry.IssueAudit()
         reviews = registry.build_registry(rows, REPO, audit=audit)["reviews"]
         self.assertEqual({key: value["state"] for key, value in reviews.items()},
                          {"review-2": "reviewed", "review-3": "reviewed", "review-4": "stale"})
-        self.assertEqual(audit.closed_unreviewed, [56, 49, 1])
+        self.assertEqual(audit.closed_unreviewed, [56, 49, 52, 1])
+
+    def test_tutorial_review_queued_maps_to_queued_with_same_guards(self):
+        trusted_open = issue(52, label="tutorial-review:queued", path="tutorials/about_neurodesk/accessing_neurodesk_tools.ipynb")
+        mixed_case = issue(54, label="Tutorial-Review:Queued", path="tutorials/phase_processing/unwrapping.ipynb")
+        untrusted = issue(55, label="tutorial-review:queued", association="NONE")
+        upgraded = {
+            **issue(57, label="tutorial-review:queued"),
+            "labels": [{"name": "tutorial-review:queued"}, {"name": "review:in-progress"}],
+        }
+        accepted = {
+            **issue(58, label="tutorial-review:queued"),
+            "labels": [{"name": "tutorial-review:queued"}, {"name": "reviewed"}],
+        }
+        audit = registry.IssueAudit()
+        reviews = registry.build_registry(
+            [trusted_open, mixed_case, untrusted, upgraded, accepted], REPO, audit=audit
+        )["reviews"]
+        self.assertEqual(
+            {key: value["state"] for key, value in reviews.items()},
+            {
+                "review-52": "queued",
+                "review-54": "queued",
+                "review-57": "in-progress",
+                "review-58": "reviewed",
+            },
+        )
+        self.assertEqual(audit.untrusted, [55])
 
     def test_paths_are_strict_and_invalid_values_are_dropped(self):
         for path in ("a+b/@test_(1).ipynb", "a..b.ipynb", ".file.md", "ok/file.md"):
