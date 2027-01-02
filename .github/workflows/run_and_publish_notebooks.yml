@@ -83,7 +83,7 @@ on:
         type: boolean
         default: false
       diagnostic_mode:
-        description: 'Diagnostic run: execute notebooks but skip all HuggingFace uploads (zero production side effects)'
+        description: 'Diagnostic run: run network, DataLad, and container diagnostics before executing notebooks, and skip all HuggingFace uploads (zero production side effects)'
         required: false
         type: boolean
         default: false
@@ -835,6 +835,7 @@ jobs:
           fi
 
       - name: Debug network and datalad inside container
+        if: github.event_name == 'workflow_dispatch' && inputs.diagnostic_mode == true
         run: |
           echo "=== Network & datalad debug (arc-runner) ==="
           docker exec "$CONTAINER_NAME" su --preserve-environment jovyan -s /bin/bash -c '
