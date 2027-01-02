@@ -179,6 +179,16 @@
       "enabled": false
     },
     {
+      "description": "Hold: no tagged ggseg release (up to v2.2.1) works with the unreleased S7 ggseg.formats dev that the R-magic fMRI tutorial can pull in (\"Can't get S7 properties with `$`\"). That includes the pinned v2.1.1, so a ggseg bump alone is not a fix. Lift this once upstream tags a post-S7 ggseg release and the notebook runs with it.",
+      "matchDatasources": [
+        "github-tags"
+      ],
+      "matchPackageNames": [
+        "ggseg/ggseg"
+      ],
+      "enabled": false
+    },
+    {
       "description": "SPM12 releases are numbered r<revision> (e.g. r7771), which loose versioning cannot parse.",
       "matchDatasources": [
         "custom.neurodesk-modules"
