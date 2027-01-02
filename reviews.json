@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "generated_at": "2026-12-23T12:01:27+00:00",
+  "generated_at": "2027-01-02T12:01:13+00:00",
   "source": {
     "type": "github-issues",
     "repo": "neurodesk/neurodeskedu-reviews"
@@ -28,7 +28,7 @@
         "stebo85"
       ],
       "source_path": "examples/functional_imaging/fMRI_tutorial_in_R_magic.ipynb",
-      "review_content_hash": "b7406a4f1d000a1fdd6a6048cf21827b9bb6c883c4731be1fdcc4941432e4f48"
+      "review_content_hash": "de047557adbae448b19bbbac86be9948a9f71251836da8dcbae16be2e6047fe4"
     },
     "0597490a-84c9-45e4-a3c8-fb49ec988172": {
       "state": "reviewed",
@@ -97,7 +97,7 @@
         "neurolabusc"
       ],
       "source_path": "examples/diffusion_imaging/MRtrix_2.ipynb",
-      "review_content_hash": "e6e9972022ef924049bb10ff99cc0d9913bfc5d8150b6acbaf967bd12cc30113"
+      "review_content_hash": "97f935cd3ffa4d55bb2ec0f4a3e83b21fb2e4a06077d9de91ecac98854252272"
     },
     "20e4499d-61ef-44df-a5c1-6fd48cc5d23f": {
       "state": "reviewed",
@@ -142,7 +142,7 @@
         "andrewjahn"
       ],
       "source_path": "examples/functional_imaging/Demo_FEAT_HigherLevelStats.ipynb",
-      "review_content_hash": "2e407b23e17fd9eb7572044e853b863005b9c8d9e76c4878413b95c79e3bea24"
+      "review_content_hash": "f17d49c51525321cad87b8db79784a4071b4f02c0030475807a6d4ed4f875550"
     },
     "309d5842-9df4-47d5-a962-60fc90699c48": {
       "state": "reviewed",
@@ -154,10 +154,10 @@
         "MoniDoerig"
       ],
       "source_path": "examples/functional_imaging/fmriprep.ipynb",
-      "review_content_hash": "cbe920fe0bd3450f5a57f9972b6991a1510bc1293f151cf9dff68b559f891843"
+      "review_content_hash": "e6beb4915ff4cd19698596366c49e2096f422f5ff07ce687064956a0654729ff"
     },
     "32396a98-ed0b-424e-8dd9-8abdeb3eb4d6": {
-      "state": "unreviewed",
+      "state": "queued",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/54",
       "author_trusted": true,
       "source_path": "tutorials/phase_processing/unwrapping.ipynb"
@@ -184,7 +184,7 @@
         "astewartau"
       ],
       "source_path": "examples/workflows/nextflow_neurodesk.ipynb",
-      "review_content_hash": "70359924e27a4941f7100715e4e14250d1309860c8942490b401ce8c85627708"
+      "review_content_hash": "00feff687cf820bb10ecca02dd9bc95bbfc0d36800bd2d883baf525b6933d890"
     },
     "38be8dd8-a1c1-4e9d-b151-9bbd24c77534": {
       "state": "reviewed",
@@ -196,7 +196,7 @@
         "MoniDoerig"
       ],
       "source_path": "examples/quantitative_imaging/qsmxt.ipynb",
-      "review_content_hash": "e86b40db07e91c320d3420144c05fc77b3bbd256163ac027daae063e79c741fb"
+      "review_content_hash": "9233d052714a67a658b194311dbaedbd2071bfc4261704fc4fcd41dacba2f9a5"
     },
     "3ae3595e-e83b-496c-a70d-a91c32f8a6d0": {
       "state": "reviewed",
@@ -244,7 +244,7 @@
         "giuliabaracc"
       ],
       "source_path": "examples/structural_imaging/FSL_course_bet.ipynb",
-      "review_content_hash": "577a9ca5bd9651034ba15bef342800dbe1238031badfa13c2db569037eeba083"
+      "review_content_hash": "7feafb5520718e7a6e20e4be310737d297c27e2a1bd65f1efff3e2a64d03b12e"
     },
     "48ff3bd6-6b95-4bfa-81dd-12a3c6233b38": {
       "state": "queued",
@@ -262,7 +262,7 @@
         "marlapinkert"
       ],
       "source_path": "examples/functional_imaging/FSL_preproc_glm.ipynb",
-      "review_content_hash": "d4d973568aa5ff1b8579126a61d17fa9c2910e1d66347c4a1d0a40c143025b21"
+      "review_content_hash": "96be6cf8a0575ce21188d9afdc4bf4f197aeb9d000a12c11c772edbd865dbeef"
     },
     "4abc7fd5-c089-47e2-9920-27fd099933fd": {
       "state": "reviewed",
@@ -274,7 +274,7 @@
         "handwerkerd"
       ],
       "source_path": "examples/electrophysiology/eeg_with_mne.ipynb",
-      "review_content_hash": "f62f59dd705270c95402233b7f78614175f03c060f1408ef68a5262fe0d625cd"
+      "review_content_hash": "3a6dc0a3a0f5a69792bcac6e14a29c66bdb964340864b48c6b50d4c5045d1e3f"
     },
     "521aa89c-987d-4a47-8e75-575e76ea4460": {
       "state": "reviewed",
@@ -301,7 +301,7 @@
       "review_content_hash": "6f2f4f1ceee8aeb666aae2beb931c79c2dd32d5a004a8c1cf3f9df2a5f6ea042"
     },
     "5bf2221b-7324-4a1d-be9c-df07b9bb4d2a": {
-      "state": "unreviewed",
+      "state": "queued",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/55",
       "author_trusted": true,
       "source_path": "tutorials/phase_processing/swi.ipynb"
@@ -316,7 +316,7 @@
         "t-michal"
       ],
       "source_path": "examples/spectroscopy/lcmodel.ipynb",
-      "review_content_hash": "f4e150f024e0511f4855bbd9e1e5bc7433e06ad249f09cf39f184a06cb8a905f"
+      "review_content_hash": "649aced8d9522724607c5548d4a69f680c9bdd9c2e3e3f30e36218ff47a43b47"
     },
     "61b2682e-754e-42f0-86f7-f84192adef0b": {
       "state": "reviewed",
@@ -331,7 +331,7 @@
       "review_content_hash": "2b29fa7a98611edf58cd2bb289babe686b3b52cec32de488a590ba01e69199e7"
     },
     "6efa2dd3-1858-4cea-945a-c8751ba86617": {
-      "state": "unreviewed",
+      "state": "queued",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/57",
       "author_trusted": true,
       "source_path": "tutorials/about_neurodesk/MySt_neurodesk.ipynb"
@@ -454,7 +454,7 @@
         "handwerkerd"
       ],
       "source_path": "examples/quantitative_imaging/aslprep.ipynb",
-      "review_content_hash": "9fca1590e31a1fd112212322be5f9fcd31062200d895ce5eafdf1122dce2a885"
+      "review_content_hash": "eb3d55f53a06258075b7194a665174c01a8bd33edb3b498d4a9cb03917131bea"
     },
     "9dab0bae-455d-46a8-a15f-f3d449581ce9": {
       "state": "reviewed",
@@ -478,7 +478,7 @@
         "juan-d"
       ],
       "source_path": "examples/workflows/container_paths_neurodesk.ipynb",
-      "review_content_hash": "2f11a85535be0b435062046faa900bbf7b25d1491855dc8b9d017c6d3dbe8fe8"
+      "review_content_hash": "09a8c59c69d22e38953cc6505acf74394a5425d7d2765b6aed720c0b74660d69"
     },
     "a8e7a7f7-f7aa-473b-b622-34e1fb415429": {
       "state": "reviewed",
@@ -502,7 +502,7 @@
         "micmas"
       ],
       "source_path": "examples/workflows/nipype_full.ipynb",
-      "review_content_hash": "cf392f44961c42300a9cddad9d3742e0f56629ba39bdd05a53454669aab17739"
+      "review_content_hash": "0ce325010aca7a6b5bc3759f02f7106af1e63eb971d7e092c94b667284f531ee"
     },
     "b8f472e3-3d87-45da-80d8-086501ffb91a": {
       "state": "reviewed",
@@ -541,7 +541,7 @@
       "review_content_hash": "58a9794ef3af767e9e71f35f9d5213097a35448399d3adac8a426e61a04554b7"
     },
     "ce423cf1-cbb0-4ac5-bf58-b3a52ad441c4": {
-      "state": "unreviewed",
+      "state": "queued",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/37",
       "author_trusted": true,
       "source_path": "tutorials/about_neurodesk/RISE_slideshow.ipynb"
@@ -568,7 +568,7 @@
         "marlapinkert"
       ],
       "source_path": "examples/functional_imaging/Demo_fmriprep_FEAT.ipynb",
-      "review_content_hash": "b32d38782c08cdf7f3152971b5f4b1599e202f8ac4d361419cb26f04b2583a4d"
+      "review_content_hash": "e61669e95bcdc8eaaa6be0f5ec037cf07beac00654daaea80c55393a9c159d51"
     },
     "e007b633-50a5-4109-baa8-3d0a6c19467f": {
       "state": "reviewed",
@@ -580,7 +580,7 @@
         "MoniDoerig"
       ],
       "source_path": "examples/structural_imaging/SYNcro.ipynb",
-      "review_content_hash": "a8ad3ad5eecb71e8b0f6e3e43cb7444bdbc673bbb707b5642587929fe37044f4"
+      "review_content_hash": "f994b1bca098c0519f4ef44a3fc816e53d97bba59d4502c4d95440bcb8d40b91"
     },
     "e166a1f9-f4bd-429b-b497-fbc862211eea": {
       "state": "reviewed",
@@ -592,7 +592,7 @@
         "mrneont"
       ],
       "source_path": "examples/functional_imaging/FSLnets_course_practical.ipynb",
-      "review_content_hash": "7696bb8203546e4921f902499dbba592602122aea22cbf12ebd3f7b7ff8bad18"
+      "review_content_hash": "47b42ebf48b1bc444809cdb1316bc3f73e6c9721d1403adcdf9ec3ff5f14bcc6"
     },
     "e2377815-3e92-4201-9ab2-f989efaabf60": {
       "state": "reviewed",
@@ -604,10 +604,10 @@
         "djmannion"
       ],
       "source_path": "examples/workflows/snakemake.ipynb",
-      "review_content_hash": "cca59f9dbcc7a0782ca67170e07c3e95556f34d3013b6900391eaa32a9065135"
+      "review_content_hash": "7732cc716212191d918c94e0c344dc9886ad58b3b02c805eee94fa9828e330b3"
     },
     "ebabad24-92a2-433a-811c-61e237b8d4c7": {
-      "state": "unreviewed",
+      "state": "queued",
       "review_issue_url": "https://github.com/neurodesk/neurodeskedu-reviews/issues/52",
       "author_trusted": true,
       "source_path": "tutorials/about_neurodesk/accessing_neurodesk_tools.ipynb"
@@ -622,7 +622,7 @@
         "giuliabaracc"
       ],
       "source_path": "examples/diffusion_imaging/MRtrix_3.ipynb",
-      "review_content_hash": "c98601a26ef98fe6e6ff1d68a4e47bfa46a1cac8c26cc5897502055413f6a056"
+      "review_content_hash": "2c42fd3de459787a155032af10adfcb09a92df45ac4d206485bcb9fb3d35ba2e"
     },
     "f578f799-150b-4e54-a9d7-e168596d782f": {
       "state": "reviewed",
@@ -634,7 +634,7 @@
         "thomshaw92"
       ],
       "source_path": "examples/structural_imaging/brain_extraction_different_tools.ipynb",
-      "review_content_hash": "0a9e4dd8cf99fa553dc73f63ded477a1fbde8e8c14d0c9070f405b9ccb97c883"
+      "review_content_hash": "1defe19cc3b64eadc5b385179ff89eccdf54415a444bde3110250b1e23e0fdd5"
     },
     "f6f59510-0915-4139-bec2-e4134813fa95": {
       "state": "reviewed",
@@ -646,7 +646,7 @@
         "stebo85"
       ],
       "source_path": "examples/workflows/AA_Neurodesk_demo_tour.ipynb",
-      "review_content_hash": "1b47f5b7f6e80312386ab68d3a87f258820829b8a22f737194bedd9a2ed52cde"
+      "review_content_hash": "68405f9e06830683eb4757de5545261f008afa69822717198b757ef469d7b3a6"
     },
     "f751b2b6-48fd-49d9-93b5-0f13f18fef00": {
       "state": "reviewed",
@@ -658,7 +658,7 @@
         "marlapinkert"
       ],
       "source_path": "examples/diffusion_imaging/MRtrix_1.ipynb",
-      "review_content_hash": "fa6d696991c5d05fc1c0ed5c51ca3c9a88390a5194bd28206c767b720a65d514"
+      "review_content_hash": "cdcc29aebd28bbd4661cdfe31d9ddf523daf862a567d98614ab6fcf77153a79a"
     }
   }
 }
