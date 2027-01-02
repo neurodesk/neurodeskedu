@@ -558,6 +558,7 @@ class PublicationTests(unittest.TestCase):
         # allow_shrink alone must not bypass auth-degradation protection.
         with self.assertRaises(ValueError):
             registry.should_update(degraded, previous, allow_shrink=True, audit=audit)
+        self.assertTrue(registry.should_update(degraded, previous, audit=audit, allow_degradation=True))
 
     def test_guard_accepts_unreviewed_to_queued_upgrade_with_unchanged_trust(self):
         current = registry.build_registry([issue(57, label="tutorial-review:queued")], REPO)
@@ -566,7 +567,6 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(current["reviews"]["review-57"]["state"], "queued")
         self.assertFalse(registry.semantically_equal(current, previous))
         self.assertTrue(registry.should_update(current, previous))
-        self.assertTrue(registry.should_update(degraded, previous, audit=audit, allow_degradation=True))
 
     def test_guard_allows_legitimate_close_even_with_external_spam_collision(self):
         baseline_issues = [issue(n, label="reviewed") for n in range(1, 6)] + [
