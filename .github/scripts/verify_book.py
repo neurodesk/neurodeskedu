@@ -19,6 +19,7 @@ from build_book import (
     frontmatter,
     load_interactive,
     merge_streams,
+    strip_outputs,
 )
 
 
@@ -169,6 +170,15 @@ def verify_unique_review_ids(book: Path, pages: list[Path]) -> None:
         ))
 
 
+def verify_download(source: Path, download: Path) -> None:
+    """Notebook downloads carry everything except saved results; other pages are exact copies."""
+    if source.suffix == ".ipynb":
+        expected = strip_outputs(json.loads(source.read_text(encoding="utf-8")))
+        assert json.loads(download.read_text(encoding="utf-8")) == expected, f"Download differs from its source: {source}"
+    else:
+        assert download.read_bytes() == source.read_bytes(), f"Download differs from its source: {source}"
+
+
 def verify(book: Path, raw: Path) -> None:
     pages, _ = discover(book)
     verify_unique_review_ids(book, pages)
@@ -205,7 +215,7 @@ def verify(book: Path, raw: Path) -> None:
             assert query["repo"] == [settings["repository"]], source
             assert query["branch"] == [settings["branch"]], source
             assert query["urlpath"] == [f"lab/tree/{settings['repository'].rsplit('/', 1)[1]}/books/{source.as_posix()}"], source
-        assert (output / "_sources" / source).read_bytes() == (raw / source).read_bytes(), source
+        verify_download(raw / source, output / "_sources" / source)
         if source.suffix == ".ipynb":
             original = json.loads((book / source).read_text())
             staged = json.loads((book / "_build/myst-source" / source).read_text())

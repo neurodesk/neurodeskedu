@@ -19,8 +19,10 @@
     }
 
     const search = document.querySelector(".myst-search-bar");
-    // Adding nodes before React hydrates the header would make hydration fail.
-    if (!search || !Object.keys(search).some((key) => key.startsWith("__reactFiber"))) return;
+    // Adding nodes before React hydrates the header would make hydration fail. Hydration need not
+    // change the DOM, so the observer can miss it: check again until it is done.
+    if (!search) return;
+    if (!Object.keys(search).some((key) => key.startsWith("__reactFiber"))) return schedule();
     if (search.parentElement.querySelector(".nd-home-button")) return;
     // Reuse the theme toggle's own utility classes: they live in the theme's versioned stylesheet,
     // so the button matches the toggle exactly and can't be broken by a stale cached myst-theme.css.
@@ -35,7 +37,20 @@
     search.after(link);
   }
 
-  setInterval(sync, 250);
+  // Re-apply after the page changes, at most once per 250 ms, so an idle tab never wakes up.
+  let timer;
+  function schedule() {
+    timer ??= setTimeout(() => {
+      timer = undefined;
+      sync();
+    }, 250);
+  }
+  // Observe the document itself: React can replace the whole <html> element.
+  new MutationObserver(schedule).observe(document, {
+    subtree: true, childList: true, attributes: true, attributeFilter: ["class", "href"],
+  });
+  addEventListener("popstate", schedule);
+  sync();
   // The theme's router handles clicks on its own links and ignores the changed href, so catch the
   // project title click first and leave the site.
   document.addEventListener("click", (event) => {

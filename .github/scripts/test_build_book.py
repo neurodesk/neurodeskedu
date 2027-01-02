@@ -20,7 +20,7 @@ import yaml
 import build_book
 import install_oxipng
 from build_book import adapt_markdown, controls, discover, embed_widgets, externalize_shared_images, finish, merge_streams, prepare
-from verify_book import PageFormatting, PageLinks, verify_hydration_images, verify_json_images
+from verify_book import PageFormatting, PageLinks, verify_download, verify_hydration_images, verify_json_images
 
 
 class BookBuildTests(unittest.TestCase):
@@ -739,6 +739,52 @@ class BookBuildTests(unittest.TestCase):
         self.assertEqual(Image.open(optimized).convert("RGBA").tobytes(), figure.tobytes())
         self.assertEqual((output / "build/photo.png").read_bytes(), b"\xff\xd8\xff\xe0 a JPEG with a .png name")
 
+    def assert_stripped_download(self, output):
+        raw = json.loads((self.book / self.source).read_text())
+        download = json.loads((output / "_sources" / self.source).read_text())
+        self.assertTrue(any(c.get("outputs") for c in raw["cells"]), "The fixture needs saved outputs")
+        for cell in raw["cells"]:
+            if cell["cell_type"] == "code":
+                cell.update(outputs=[], execution_count=None)
+        raw["metadata"].pop("widgets", None)
+        self.assertEqual(download, raw)
+
+    def test_downloads_drop_saved_results_and_nothing_else(self):
+        notebook = {
+            "nbformat": 4, "nbformat_minor": 5,
+            "metadata": {"kernelspec": {"name": "python3"}, "nd_review_id": "id-1", "widgets": {"state": "é"}},
+            "cells": [
+                {"cell_type": "markdown", "id": "a", "metadata": {}, "source": "# Café",
+                 "attachments": {"figure.png": {"image/png": "AAAA"}}},
+                {"cell_type": "code", "id": "b", "metadata": {"tags": ["hide-input"]}, "source": ["x = 1\n", "x"],
+                 "execution_count": 3, "outputs": [{"output_type": "stream", "name": "stdout", "text": "1"}]},
+                {"cell_type": "raw", "id": "c", "metadata": {}, "source": "raw"},
+            ],
+        }
+        source, download = self.root / "source.ipynb", self.root / "nested/download.ipynb"
+        source.write_text(json.dumps(notebook), encoding="utf-8")
+        before = source.read_bytes()
+        build_book.export_source(source, download)
+        self.assertEqual(source.read_bytes(), before)
+        notebook["metadata"].pop("widgets")
+        notebook["cells"][1].update(outputs=[], execution_count=None)
+        self.assertEqual(json.loads(download.read_text(encoding="utf-8")), notebook)
+        verify_download(source, download)
+
+        for key, value in (("source", "x = 2"), ("outputs", [{"output_type": "stream"}])):
+            with self.subTest(key=key):
+                changed = json.loads(download.read_text(encoding="utf-8"))
+                changed["cells"][1][key] = value
+                other = self.root / "changed.ipynb"
+                other.write_text(json.dumps(changed), encoding="utf-8")
+                with self.assertRaisesRegex(AssertionError, "Download differs"):
+                    verify_download(source, other)
+
+        page, copy = self.root / "page.md", self.root / "copy.md"
+        page.write_bytes(b"# Page\r\n")
+        build_book.export_source(page, copy)
+        self.assertEqual(copy.read_bytes(), page.read_bytes())
+
     def test_export_requires_every_page_and_preserves_raw_downloads_and_aliases(self):
         stage = self.root / "stage"
         built = stage / "_build/html"
@@ -774,7 +820,7 @@ class BookBuildTests(unittest.TestCase):
         self.assertFalse((output / "build/_static").exists())
         self.assertEqual(list((output / "_public").glob("*.ipynb")), [])
         self.assertEqual(list((output / "build").glob("*.ipynb")), [])
-        self.assertEqual((output / "_sources" / self.source).read_bytes(), (self.book / self.source).read_bytes())
+        self.assert_stripped_download(output)
         self.assertIn('name="citation_author" content="Example Author"', (output / route / "index.html").read_text())
         self.assertIn('location.replace("https://neurodesk.org/edu/"', (output / route / "index.html").read_text())
         self.assertIn('<script src="/edu/_static/launch-menu.js" defer>', (output / route / "index.html").read_text())
@@ -803,7 +849,7 @@ class BookBuildTests(unittest.TestCase):
             f"https://github.dev/neurodesk/neurodeskedu/blob/{self.settings['branch']}/books/{self.source}",
             PageLinks(page.read_text()).links,
         )
-        self.assertEqual((output / "_sources" / self.source).read_bytes(), (self.book / self.source).read_bytes())
+        self.assert_stripped_download(output)
         self.assertTrue((output / "_static/widget.txt").exists())
         for asset_dir in build_book.ASSET_DIRS:
             self.assertFalse((output / asset_dir / "_static").exists())

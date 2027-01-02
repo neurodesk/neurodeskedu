@@ -42,6 +42,7 @@ jobs:
   guard:
     name: First-Saturday guard
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -158,6 +159,7 @@ jobs:
     needs: [guard, corpus]
     if: ${{ always() && needs.guard.outputs.run == 'true' && needs.corpus.result == 'failure' }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     permissions:
       issues: write
       actions: read
@@ -232,6 +234,7 @@ jobs:
     needs: [guard, corpus]
     if: ${{ needs.corpus.result == 'success' }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
