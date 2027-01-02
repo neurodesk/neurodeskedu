@@ -3,13 +3,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18717009",
     "website_url": "https://neurodesk.org/edu/examples/workflows/nextflow_neurodesk.html",
     "concept_recid": "18717009",
-    "record_id": "24578623",
+    "record_id": "25889001",
     "content_type": "notebook",
-    "checksum": "9def8bfa43b2b3e78f99351a9d778251",
+    "checksum": "c0fdd7d458ffa60059047cc085280125",
     "authors": [
       "Steffen Bollmann"
     ],
-    "updated_at": "2026-11-27T06:05:09Z"
+    "updated_at": "2027-01-02T04:30:40Z"
   },
   "books/tutorials/spectroscopy/lcmodel.md": {
     "doi_url": "https://doi.org/10.5281/zenodo.18718416",
@@ -54,14 +54,14 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18718422",
     "website_url": "https://neurodesk.org/edu/tutorials/programming/matlab.html",
     "concept_recid": "18718422",
-    "record_id": "25888923",
+    "record_id": "25889066",
     "content_type": "tutorial",
-    "checksum": "b5b832750d93d43f9e4995120e2180ac",
+    "checksum": "b4440371aa8c94209904d742039141b3",
     "authors": [
       "Fernanda L. Ribeiro",
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2027-01-02T04:25:12Z"
+    "updated_at": "2027-01-02T04:34:04Z"
   },
   "books/tutorials/electrophysiology/fieldtrip.md": {
     "doi_url": "https://doi.org/10.5281/zenodo.18718424",
@@ -106,14 +106,14 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18718438",
     "website_url": "https://neurodesk.org/edu/tutorials/functional_imaging/fmriprep.html",
     "concept_recid": "18718438",
-    "record_id": "25888922",
+    "record_id": "25889067",
     "content_type": "tutorial",
-    "checksum": "6876206bb169ea6d6d0afff84fc5c0dd",
+    "checksum": "88e83a8a29b2d9467a67f51228d778b0",
     "authors": [
       "Kelly G. Garner",
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2027-01-02T04:25:08Z"
+    "updated_at": "2027-01-02T04:34:09Z"
   },
   "books/tutorials/functional_imaging/connectomeWorkbench.md": {
     "doi_url": "https://doi.org/10.5281/zenodo.18718440",
@@ -261,25 +261,25 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18728757",
     "website_url": "https://neurodesk.org/edu/examples/workflows/AA_Neurodesk_demo_tour.html",
     "concept_recid": "18728757",
-    "record_id": "24912576",
+    "record_id": "25889027",
     "content_type": "notebook",
-    "checksum": "4a15bdf1bde1a2c083420721f94563dc",
+    "checksum": "b6caaf105f25b79ad87dc55907a69009",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-12-07T02:27:09Z"
+    "updated_at": "2027-01-02T04:32:00Z"
   },
   "books/examples/quantitative_imaging/qsmxt.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728759",
     "website_url": "https://neurodesk.org/edu/examples/quantitative_imaging/qsmxt.html",
     "concept_recid": "18728759",
-    "record_id": "23215694",
+    "record_id": "25889009",
     "content_type": "notebook",
-    "checksum": "f288f744f2e406952909282b877c7e96",
+    "checksum": "48936a1ed2aa2cac6a314c6af26a0776",
     "authors": [
       "Ashley Stewart"
     ],
-    "updated_at": "2026-10-07T14:37:18Z"
+    "updated_at": "2027-01-02T04:31:06Z"
   },
   "books/examples/spectroscopy/osprey.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728761",
@@ -331,13 +331,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18728770",
     "website_url": "https://neurodesk.org/edu/examples/functional_imaging/FSL_preproc_glm.html",
     "concept_recid": "18728770",
-    "record_id": "23250497",
+    "record_id": "25889015",
     "content_type": "notebook",
-    "checksum": "40ba455ab4aed89142a11390b2d95f69",
+    "checksum": "29f4eca9f067decb64d6929435d07897",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-10-08T23:34:55Z"
+    "updated_at": "2027-01-02T04:31:25Z"
   },
   "books/examples/workflows/nipype_short.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728772",
@@ -391,13 +391,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18728780",
     "website_url": "https://neurodesk.org/edu/examples/structural_imaging/FSL_course_bet.html",
     "concept_recid": "18728780",
-    "record_id": "23191512",
+    "record_id": "25889049",
     "content_type": "notebook",
-    "checksum": "57a09212de63b4aa4a66e286c91267c6",
+    "checksum": "200e9cc2e708ca3807e97e6a4d73bb66",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-10-06T15:03:35Z"
+    "updated_at": "2027-01-02T04:33:19Z"
   },
   "books/examples/workflows/ipyniivue_ipywidgets.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728782",
@@ -550,14 +550,14 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18728808",
     "website_url": "https://neurodesk.org/edu/examples/structural_imaging/SYNcro.html",
     "concept_recid": "18728808",
-    "record_id": "23027491",
+    "record_id": "25889018",
     "content_type": "notebook",
-    "checksum": "c40260b7ca5c890e25f3b5b9344e2f11",
+    "checksum": "de7a63e50e6541d2f4897408e3caba9a",
     "authors": [
       "Chris Rorden, Steffen Bollmann",
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2026-09-29T00:49:56Z"
+    "updated_at": "2027-01-02T04:31:35Z"
   },
   "books/examples/diffusion_imaging/Diffusion_TBSS_Demo.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18728812",
@@ -624,13 +624,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18740141",
     "website_url": "https://neurodesk.org/edu/examples/functional_imaging/FSLnets_course_practical.html",
     "concept_recid": "18740141",
-    "record_id": "23166280",
+    "record_id": "25889054",
     "content_type": "notebook",
-    "checksum": "a105abb36c584f3d288f11cd338c88ff",
+    "checksum": "567a8d63f0e4bd4b862f65c82512c030",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-10-05T15:31:57Z"
+    "updated_at": "2027-01-02T04:33:26Z"
   },
   "books/examples/diffusion_imaging/mrtrix3tissue.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18740151",
@@ -662,26 +662,26 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18740155",
     "website_url": "https://neurodesk.org/edu/examples/functional_imaging/fmriprep.html",
     "concept_recid": "18740155",
-    "record_id": "23250511",
+    "record_id": "25889030",
     "content_type": "notebook",
-    "checksum": "1c95479a495d5aea15723f416f5a0fa1",
+    "checksum": "8f6e99bb28170d6386d1368e0ac621a2",
     "authors": [
       "Steffen Bollmann"
     ],
-    "updated_at": "2026-10-08T23:35:36Z"
+    "updated_at": "2027-01-02T04:32:08Z"
   },
   "books/examples/quantitative_imaging/aslprep.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18740157",
     "website_url": "https://neurodesk.org/edu/examples/quantitative_imaging/aslprep.html",
     "concept_recid": "18740157",
-    "record_id": "23250483",
+    "record_id": "25889061",
     "content_type": "notebook",
-    "checksum": "aed7103e6320e97e680a14685ed97fce",
+    "checksum": "d5bd7432097cdac1bd0d7bc217403efa",
     "authors": [
       "Steffen Bollmann",
       "Monika Doerig"
     ],
-    "updated_at": "2026-10-08T23:34:16Z"
+    "updated_at": "2027-01-02T04:33:44Z"
   },
   "books/examples/functional_imaging/first_and_second_level_spm.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18740162",
@@ -711,13 +711,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18740171",
     "website_url": "https://neurodesk.org/edu/examples/diffusion_imaging/MRtrix_2.html",
     "concept_recid": "18740171",
-    "record_id": "23201849",
+    "record_id": "25889023",
     "content_type": "notebook",
-    "checksum": "dd321f735207921f2052ba6335d3cc7c",
+    "checksum": "705eb9eaf86f5ea833c87a3683600856",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-10-07T03:19:46Z"
+    "updated_at": "2027-01-02T04:31:48Z"
   },
   "books/examples/functional_imaging/fMRI_tutorial_in_R_magic.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18779080",
@@ -736,13 +736,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18835281",
     "website_url": "https://neurodesk.org/edu/examples/workflows/nipype_full.html",
     "concept_recid": "18835281",
-    "record_id": "23250492",
+    "record_id": "25889016",
     "content_type": "notebook",
-    "checksum": "062f01eb3d75b297d742490f1487e520",
+    "checksum": "e223591ba1f15ac3c652a747f937b7cc",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-10-08T23:34:31Z"
+    "updated_at": "2027-01-02T04:31:29Z"
   },
   "books/examples/structural_imaging/freesurfer.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18843449",
@@ -761,62 +761,62 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18872514",
     "website_url": "https://neurodesk.org/edu/examples/diffusion_imaging/MRtrix_1.html",
     "concept_recid": "18872514",
-    "record_id": "23250528",
+    "record_id": "25889040",
     "content_type": "notebook",
-    "checksum": "dc59c44a8181455268e8d459046b4f4d",
+    "checksum": "828728b9917e6404465be1450910e6e8",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-10-08T23:36:29Z"
+    "updated_at": "2027-01-02T04:32:30Z"
   },
   "books/examples/diffusion_imaging/MRtrix_3.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18872548",
     "website_url": "https://neurodesk.org/edu/examples/diffusion_imaging/MRtrix_3.html",
     "concept_recid": "18872548",
-    "record_id": "23201854",
+    "record_id": "25889041",
     "content_type": "notebook",
-    "checksum": "53cdc9d50595f959fffa5aaaf10dc757",
+    "checksum": "384879ffccac6b0ae791aff9aa21253d",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-10-07T03:19:57Z"
+    "updated_at": "2027-01-02T04:32:59Z"
   },
   "books/examples/structural_imaging/brain_extraction_different_tools.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18883334",
     "website_url": "https://neurodesk.org/edu/examples/structural_imaging/brain_extraction_different_tools.html",
     "concept_recid": "18883334",
-    "record_id": "23250537",
+    "record_id": "25889036",
     "content_type": "notebook",
-    "checksum": "3dabd90058eb6f884448eb72b1ebd0f2",
+    "checksum": "f3977b366b679999dfd285d1505264e3",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-10-08T23:36:56Z"
+    "updated_at": "2027-01-02T04:32:22Z"
   },
   "books/tutorials/about_neurodesk/accessing_neurodesk_tools.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.18995883",
     "website_url": "https://neurodesk.org/edu/tutorials/about_neurodesk/accessing_neurodesk_tools.html",
     "concept_recid": "18995883",
-    "record_id": "23546979",
+    "record_id": "25889033",
     "content_type": "notebook",
-    "checksum": "bb95da9bb9f83eb83fa5ee8c959463f3",
+    "checksum": "fae3b17c62a8c73645843dc98e4abf20",
     "authors": [
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2026-10-21T21:15:04Z"
+    "updated_at": "2027-01-02T04:32:13Z"
   },
   "books/tutorials/phase_processing/swi.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.19043245",
     "website_url": "https://neurodesk.org/edu/tutorials/phase_processing/swi.html",
     "concept_recid": "19043245",
-    "record_id": "25468155",
+    "record_id": "25889005",
     "content_type": "notebook",
-    "checksum": "e5931f88a6ba39877b66748800795335",
+    "checksum": "29b3a9ff28b2fe361a50ece6c347585c",
     "authors": [
       "Steffen Bollmann",
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2026-12-21T01:32:41Z"
+    "updated_at": "2027-01-02T04:30:49Z"
   },
   "books/tutorials/phase_processing/unwrapping.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.19043247",
@@ -835,50 +835,50 @@
     "doi_url": "https://doi.org/10.5281/zenodo.19627256",
     "website_url": "https://neurodesk.org/edu/examples/functional_imaging/Demo_fmriprep_FEAT.html",
     "concept_recid": "19627256",
-    "record_id": "23250486",
+    "record_id": "25889064",
     "content_type": "notebook",
-    "checksum": "fa0aa4330148f20db2dbb2761c303c30",
+    "checksum": "ba79ffd7a0f2a0298a6b9eecef8b038e",
     "authors": [
       "David V. Smith"
     ],
-    "updated_at": "2026-10-08T23:34:22Z"
+    "updated_at": "2027-01-02T04:33:56Z"
   },
   "books/examples/functional_imaging/Demo_FEAT_HigherLevelStats.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.19657478",
     "website_url": "https://neurodesk.org/edu/examples/functional_imaging/Demo_FEAT_HigherLevelStats.html",
     "concept_recid": "19657478",
-    "record_id": "23215652",
+    "record_id": "25889057",
     "content_type": "notebook",
-    "checksum": "b145a610dad90c7d2bdde15eab32cf24",
+    "checksum": "475c7f5ef308f0dfec7e30c54e1cf073",
     "authors": [
       "David V. Smith"
     ],
-    "updated_at": "2026-10-07T14:36:59Z"
+    "updated_at": "2027-01-02T04:33:33Z"
   },
   "books/examples/workflows/container_paths_neurodesk.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.20076084",
     "website_url": "https://neurodesk.org/edu/examples/workflows/container_paths_neurodesk.html",
     "concept_recid": "20076084",
-    "record_id": "23250525",
+    "record_id": "25889060",
     "content_type": "notebook",
-    "checksum": "c6a19e8040a82ac39788b56436a255b3",
+    "checksum": "2ca6c6133e8c7f93953cf68457ca9bb5",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-10-08T23:36:16Z"
+    "updated_at": "2027-01-02T04:33:39Z"
   },
   "books/tutorials/about_neurodesk/MySt_neurodesk.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.20279172",
     "website_url": "https://neurodesk.org/edu/tutorials/about_neurodesk/MySt_neurodesk.html",
     "concept_recid": "20279172",
-    "record_id": "23546976",
+    "record_id": "25889026",
     "content_type": "notebook",
-    "checksum": "5732707d8af88d7096f65a8af573c13a",
+    "checksum": "7ecd9147300f826ed947a5bc878a426c",
     "authors": [
       "Monika Doerig",
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2026-10-21T21:14:59Z"
+    "updated_at": "2027-01-02T04:31:52Z"
   },
   "books/examples/structural_imaging/brainageR.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.20279180",
@@ -896,13 +896,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.20653250",
     "website_url": "https://neurodesk.org/edu/examples/workflows/snakemake.html",
     "concept_recid": "20653250",
-    "record_id": "23250491",
+    "record_id": "25889014",
     "content_type": "notebook",
-    "checksum": "682c3e4747e8193308b5420d933daa6f",
+    "checksum": "47ad47cb2275e9195d7c7ff402258805",
     "authors": [
       "Monika Doerig"
     ],
-    "updated_at": "2026-10-08T23:34:26Z"
+    "updated_at": "2027-01-02T04:31:10Z"
   },
   "books/examples/diffusion_imaging/qsiprep.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.21369394",
@@ -932,13 +932,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.23547007",
     "website_url": "https://neurodesk.org/edu/tutorials/spectroscopy/fsl-mrs.html",
     "concept_recid": "23547007",
-    "record_id": "25888924",
+    "record_id": "25889065",
     "content_type": "tutorial",
-    "checksum": "2510d7f17e3da8819f64389ba3aa02bf",
+    "checksum": "1812ce6d72855d8079dae9d2eff72bd7",
     "authors": [
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2027-01-02T04:25:15Z"
+    "updated_at": "2027-01-02T04:34:01Z"
   },
   "books/examples/workflows/protoqc.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.24722885",
