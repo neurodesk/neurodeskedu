@@ -54,14 +54,14 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18718422",
     "website_url": "https://neurodesk.org/edu/tutorials/programming/matlab.html",
     "concept_recid": "18718422",
-    "record_id": "23547024",
+    "record_id": "25888923",
     "content_type": "tutorial",
-    "checksum": "b4440371aa8c94209904d742039141b3",
+    "checksum": "b5b832750d93d43f9e4995120e2180ac",
     "authors": [
       "Fernanda L. Ribeiro",
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2026-10-21T21:16:02Z"
+    "updated_at": "2027-01-02T04:25:12Z"
   },
   "books/tutorials/electrophysiology/fieldtrip.md": {
     "doi_url": "https://doi.org/10.5281/zenodo.18718424",
@@ -106,14 +106,14 @@
     "doi_url": "https://doi.org/10.5281/zenodo.18718438",
     "website_url": "https://neurodesk.org/edu/tutorials/functional_imaging/fmriprep.html",
     "concept_recid": "18718438",
-    "record_id": "23547006",
+    "record_id": "25888922",
     "content_type": "tutorial",
-    "checksum": "88e83a8a29b2d9467a67f51228d778b0",
+    "checksum": "6876206bb169ea6d6d0afff84fc5c0dd",
     "authors": [
       "Kelly G. Garner",
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2026-10-21T21:15:34Z"
+    "updated_at": "2027-01-02T04:25:08Z"
   },
   "books/tutorials/functional_imaging/connectomeWorkbench.md": {
     "doi_url": "https://doi.org/10.5281/zenodo.18718440",
@@ -932,13 +932,13 @@
     "doi_url": "https://doi.org/10.5281/zenodo.23547007",
     "website_url": "https://neurodesk.org/edu/tutorials/spectroscopy/fsl-mrs.html",
     "concept_recid": "23547007",
-    "record_id": "25685604",
+    "record_id": "25888924",
     "content_type": "tutorial",
-    "checksum": "1812ce6d72855d8079dae9d2eff72bd7",
+    "checksum": "2510d7f17e3da8819f64389ba3aa02bf",
     "authors": [
       "Mich\u00e8le Masson-Trottier"
     ],
-    "updated_at": "2026-12-27T11:46:21Z"
+    "updated_at": "2027-01-02T04:25:15Z"
   },
   "books/examples/workflows/protoqc.ipynb": {
     "doi_url": "https://doi.org/10.5281/zenodo.24722885",
