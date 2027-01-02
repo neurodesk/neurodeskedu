@@ -52,16 +52,18 @@ const OPEN_ELIGIBLE_LABELS = new Set([
   ...REGISTRY_BLESSED_LABELS,
 ]);
 
-// Precedence mirrors tools/generate_reviews_registry.py (lower index = stronger).
-const LABEL_PRECEDENCE = [
-  'review:stale',
-  'reviewed',
-  'review:accepted',
-  'review:in-progress',
-  'review:in progress',
-  'review:queued',
-  'tutorial-review:queued',
-];
+// Precedence mirrors tools/generate_reviews_registry.py (lower rank = stronger;
+// aliases mapping to the same registry state share a rank so tie-breaking by
+// highest issue number matches the registry).
+const LABEL_RANK = new Map([
+  ['review:stale', 0],
+  ['reviewed', 1],
+  ['review:accepted', 1],
+  ['review:in-progress', 2],
+  ['review:in progress', 2],
+  ['review:queued', 3],
+  ['tutorial-review:queued', 3],
+]);
 
 const RETRYABLE_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
 const DEFAULT_MAX_PAGES = 50;
@@ -70,6 +72,17 @@ const DEFAULT_RETRY_DELAY_MS = 1000;
 const DEFAULT_CREATE_DELAY_MS = 1000;
 const DEFAULT_PENDING_METADATA_WINDOW_MS = 30 * 60 * 1000; // 30 minutes
 const REVIEW_QUEUED_LABEL = 'review:queued';
+const TUTORIAL_REVIEW_QUEUED_LABEL = 'tutorial-review:queued';
+const INITIAL_QUEUED_LABELS = new Set([
+  REVIEW_QUEUED_LABEL,
+  TUTORIAL_REVIEW_QUEUED_LABEL,
+]);
+
+function initialQueuedLabelForPath(sourcePath) {
+  return typeof sourcePath === 'string' && sourcePath.startsWith('tutorials/')
+    ? TUTORIAL_REVIEW_QUEUED_LABEL
+    : REVIEW_QUEUED_LABEL;
+}
 
 // Matches Python str.splitlines() line boundaries and str.strip() whitespace
 // (notably NOT stripping U+FEFF BOM, unlike JS String.prototype.trim()).
@@ -358,10 +371,10 @@ function hasLabel(labelsLower, targetSet) {
 }
 
 function bestLabelRank(labelsLower) {
-  let best = LABEL_PRECEDENCE.length;
+  let best = 4;
   for (const label of labelsLower) {
-    const idx = LABEL_PRECEDENCE.indexOf(label);
-    if (idx !== -1 && idx < best) best = idx;
+    const rank = LABEL_RANK.get(label);
+    if (rank !== undefined && rank < best) best = rank;
   }
   return best;
 }
@@ -616,12 +629,12 @@ function classifyIssueForPath(parsed, { nowMs, pendingMetadataWindowMs }) {
     if (
       parsed.state === 'open' &&
       !parsed.has_block &&
-      parsed.labels_lower.includes(REVIEW_QUEUED_LABEL) &&
+      hasLabel(parsed.labels_lower, INITIAL_QUEUED_LABELS) &&
       isRecentPendingIssue(parsed, nowMs, pendingMetadataWindowMs)
     ) {
       return {
         bucket: 'untrusted_pending',
-        reason: `recent open issue #${parsed.number} with review:queued is awaiting its nd-review metadata block`,
+        reason: `recent open issue #${parsed.number} with queued label is awaiting its nd-review metadata block`,
       };
     }
     return {
@@ -661,17 +674,17 @@ function classifyIssueForPath(parsed, { nowMs, pendingMetadataWindowMs }) {
   if (parsed.state === 'open') {
     if (!parsed.has_block) {
       if (
-        parsed.labels_lower.includes(REVIEW_QUEUED_LABEL) &&
+        hasLabel(parsed.labels_lower, INITIAL_QUEUED_LABELS) &&
         isRecentPendingIssue(parsed, nowMs, pendingMetadataWindowMs)
       ) {
         return {
           bucket: 'trusted_pending',
-          reason: `recent open issue #${parsed.number} with review:queued is awaiting its nd-review metadata block`,
+          reason: `recent open issue #${parsed.number} with queued label is awaiting its nd-review metadata block`,
         };
       }
       return {
         bucket: 'invalid',
-        reason: `open issue #${parsed.number} is missing its nd-review metadata block and is either missing review:queued or past the initialization window`,
+        reason: `open issue #${parsed.number} is missing its nd-review metadata block and is either missing a queued label or past the initialization window`,
       };
     }
 
@@ -687,8 +700,8 @@ function classifyIssueForPath(parsed, { nowMs, pendingMetadataWindowMs }) {
     }
 
     // Open trusted issue with valid canonical nd-review block but no review
-    // lifecycle label: can be repaired via additive addLabels('review:queued')
-    // on retry (recovering from a previous create whose initial label dropped).
+    // lifecycle label: can be repaired via additive addLabels (initial queued
+    // label) on retry (recovering from a previous create whose label dropped).
     return { bucket: 'needs_label_repair', needsLabelRepair: true };
   }
 
@@ -1108,13 +1121,14 @@ function verifyLiveIssueMatchesCandidate(
     return { ok: false, error: `issue #${issue.number} is ${parsed.state || 'unknown'}, expected open` };
   }
   if (requireInitialQueuedOnly) {
-    if (!parsed.labels_lower.includes(REVIEW_QUEUED_LABEL)) {
-      return { ok: false, error: `issue #${issue.number} is missing required label ${REVIEW_QUEUED_LABEL}` };
+    const expectedQueuedLabel = initialQueuedLabelForPath(item.source_path);
+    if (!parsed.labels_lower.includes(expectedQueuedLabel)) {
+      return { ok: false, error: `issue #${issue.number} is missing required label ${expectedQueuedLabel}` };
     }
     if (parsed.has_higher_lifecycle_label) {
       return {
         ok: false,
-        error: `issue #${issue.number} has unexpected lifecycle label(s) [${parsed.labels.join(', ')}] overriding ${REVIEW_QUEUED_LABEL}`,
+        error: `issue #${issue.number} has unexpected lifecycle label(s) [${parsed.labels.join(', ')}] overriding ${expectedQueuedLabel}`,
       };
     }
   }
@@ -1232,11 +1246,12 @@ async function fileReviewIssues({
           }
 
           // Additive label repair only (no retries on write).
+          const repairLabel = initialQueuedLabelForPath(item.source_path);
           await github.rest.issues.addLabels({
             owner,
             repo,
             issue_number: item.issue_number,
-            labels: [REVIEW_QUEUED_LABEL],
+            labels: [repairLabel],
           });
 
           const verifiedAfterRepair = await fetchLiveIssue(github, {
@@ -1272,7 +1287,7 @@ async function fileReviewIssues({
             issue_url: verifiedAfterRepair.html_url || item.issue_url || null,
           });
           core.warning(
-            `Repaired missing review:queued label on existing issue #${item.issue_number} for ${item.source_path}. ` +
+            `Repaired missing ${repairLabel} label on existing issue #${item.issue_number} for ${item.source_path}. ` +
               `Note: on-issue-opened.yml does not replay on addLabels, so the initialisation summary comment may be absent.`
           );
           confirmed.push({
@@ -1351,13 +1366,14 @@ async function fileReviewIssues({
     }
 
     let createdIssue = null;
+    const initialLabel = initialQueuedLabelForPath(item.source_path);
     try {
       const body = buildReviewIssueBody(item);
       const { data: issue } = await github.rest.issues.create({
         owner,
         repo,
         title: `Review: ${item.source_path}`,
-        labels: [REVIEW_QUEUED_LABEL],
+        labels: [initialLabel],
         body,
       });
       createdIssue = issue;
@@ -1396,7 +1412,7 @@ async function fileReviewIssues({
 
         // Repair ONLY when the live issue is open, trusted, matches createdNumber/UUID/path,
         // has a valid labels array, and carries NO lifecycle labels (i.e. GitHub silently
-        // dropped the initial review:queued label).
+        // dropped the initial queued label).
         if (!check.ok) {
           const identityCheck = verifyLiveIssueMatchesCandidate(verifiedIssue, item, {
             expectedIssueNumber: createdNumber,
@@ -1409,7 +1425,7 @@ async function fileReviewIssues({
               owner,
               repo,
               issue_number: createdNumber,
-              labels: [REVIEW_QUEUED_LABEL],
+              labels: [initialLabel],
             });
             verifiedIssue = await fetchLiveIssue(github, {
               owner,
@@ -1454,7 +1470,7 @@ async function fileReviewIssues({
           issue_url: verifiedIssue.html_url || issue.html_url || null,
         });
         core.warning(
-          `GitHub dropped initial review:queued label on newly created issue #${createdNumber} for ${item.source_path}; ` +
+          `GitHub dropped initial ${initialLabel} label on newly created issue #${createdNumber} for ${item.source_path}; ` +
             `repaired via addLabels. Note: on-issue-opened.yml does not replay on addLabels, so the initialisation summary comment will be absent.`
         );
       }
@@ -1691,7 +1707,9 @@ async function runReconcile({
     if (item.disposition === 'reuse') {
       core.info(
         `Reusing UUID ${item.review_id} from issue #${item.issue_number} for ${item.source_path}` +
-          (item.needs_label_repair ? ' (review:queued label repair required)' : '')
+          (item.needs_label_repair
+            ? ` (${initialQueuedLabelForPath(item.source_path)} label repair required)`
+            : '')
       );
     } else if (item.disposition === 'create_new') {
       core.info(`No existing review issue for ${item.source_path} — will create new issue after CI gate.`);
@@ -1713,7 +1731,7 @@ async function runReconcile({
       '',
       '### Deferred notebooks (pending review issue metadata)',
       '',
-      'These notebooks already have a recent open `review:queued` issue whose `<!-- nd-review -->` metadata block has not been written yet. Neither an issue nor an `nd_review_id` was created; the next run will pick them up once initialization finishes (or quarantine them if initialization fails).',
+      'These notebooks already have a recent open queued (`review:queued` or `tutorial-review:queued`) issue whose `<!-- nd-review -->` metadata block has not been written yet. Neither an issue nor an `nd_review_id` was created; the next run will pick them up once initialization finishes (or quarantine them if initialization fails).',
       '',
       '| Notebook | Issues | Reason |',
       '|---|---|---|',
@@ -1787,7 +1805,7 @@ async function runFileIssues({
       '',
       '### Label repair notices',
       '',
-      '`review:queued` was dropped on initial issue creation and repaired via `addLabels`. Because `on-issue-opened.yml` does not replay on `addLabels`, the automatic initialisation summary comment is absent on these issues:',
+      'An initial queued label (`review:queued` or `tutorial-review:queued`) was dropped on initial issue creation and repaired via `addLabels`. Because `on-issue-opened.yml` does not replay on `addLabels`, the automatic initialisation summary comment is absent on these issues:',
       '',
       ...labelRepairs.map(
         (r) => `- \`${escapeMarkdownCell(r.source_path)}\` → #${r.issue_number}`

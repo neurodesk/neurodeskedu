@@ -17,11 +17,12 @@ Issue body convention:
   -->
 
 Labels -> state mapping:
-  reviewed           => reviewed
-  review:accepted    => reviewed
-  review:in-progress => in-progress
-  review:queued      => queued
-  review:stale       => stale
+  reviewed               => reviewed
+  review:accepted        => reviewed
+  review:in-progress     => in-progress
+  review:queued          => queued
+  tutorial-review:queued => queued
+  review:stale           => stale
 
 Precedence when multiple labels exist:
   stale > reviewed > in-progress > queued > unreviewed
@@ -72,6 +73,7 @@ LABEL_TO_STATE: Dict[str, str] = {
     "review:in-progress": "in-progress",
     "review:in progress": "in-progress",
     "review:queued": "queued",
+    "tutorial-review:queued": "queued",
     "review:stale": "stale",
 }
 
