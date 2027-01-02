@@ -1,0 +1,1 @@
+import{t as e}from"./niimath.worker-b04RJWIY.js";var t=/* @__PURE__ */ e(((e,t)=>{t.exports={}}));export default t();

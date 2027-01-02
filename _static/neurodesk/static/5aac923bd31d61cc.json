@@ -1,0 +1,55 @@
+[
+ {
+  "sha256": "b3407954b356aabfc58b4d1e2164d77183ee19f0c1d8f1207b915da4d1216450",
+  "reason": "Running FSL MCFLIRT motion correction on a 4D fMRI run takes over 15 minutes on the browser's emulated CPU. Run this step in Neurodesk on a computer or in the cloud.",
+  "outputs": [
+   {
+    "name": "stdout",
+    "output_type": "stream",
+    "text": "270101-22:29:57,393 nipype.workflow INFO:\n\t Workflow preproc settings: ['check', 'execution', 'logging', 'monitoring']\n270101-22:29:57,396 nipype.workflow INFO:\n\t Running in parallel.\n270101-22:29:57,398 nipype.workflow INFO:\n\t [MultiProc] Running 0 tasks, and 1 jobs ready. Free memory (GB): 56.51/56.51, Free processors: 16/16, Free GPU slot:0/0.\n270101-22:29:57,608 nipype.workflow INFO:\n\t [Node] Setting-up \"preproc.dg\" in \"/home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/dg\".\n270101-22:29:57,613 nipype.workflow INFO:\n\t [Node] Executing \"dg\" <nipype.interfaces.io.DataGrabber>\n270101-22:29:57,616 nipype.workflow INFO:\n\t [Node] Finished \"dg\", elapsed time 0.000496s.\n270101-22:29:59,399 nipype.workflow INFO:\n\t [Job 0] Completed (preproc.dg).\n270101-22:29:59,402 nipype.workflow INFO:\n\t [MultiProc] Running 0 tasks, and 1 jobs ready. Free memory (GB): 56.51/56.51, Free processors: 16/16, Free GPU slot:0/0.\n270101-22:29:59,552 nipype.workflow INFO:\n\t [Node] Setting-up \"preproc.mcflirt\" in \"/home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/mcflirt\".\n270101-22:29:59,557 nipype.workflow INFO:\n\t [Node] Executing \"mcflirt\" <nipype.interfaces.fsl.preprocess.MCFLIRT>\n270101-22:30:01,399 nipype.workflow INFO:\n\t [MultiProc] Running 1 tasks, and 0 jobs ready. Free memory (GB): 56.31/56.51, Free processors: 15/16, Free GPU slot:0/0.\n                     Currently running:\n                       * preproc.mcflirt\n270101-22:30:20,430 nipype.workflow INFO:\n\t [Node] Finished \"mcflirt\", elapsed time 20.8702s.\n270101-22:30:21,400 nipype.workflow INFO:\n\t [Job 1] Completed (preproc.mcflirt).\n270101-22:30:21,402 nipype.workflow INFO:\n\t [MultiProc] Running 0 tasks, and 1 jobs ready. Free memory (GB): 56.51/56.51, Free processors: 16/16, Free GPU slot:0/0.\n270101-22:30:21,504 nipype.workflow INFO:\n\t [Node] Setting-up \"preproc.smooth\" in \"/home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/smooth\".\n270101-22:30:21,511 nipype.workflow INFO:\n\t [Node] Executing \"smooth\" <nipype.interfaces.fsl.maths.IsotropicSmooth>\n270101-22:30:23,401 nipype.workflow INFO:\n\t [MultiProc] Running 1 tasks, and 0 jobs ready. Free memory (GB): 56.31/56.51, Free processors: 15/16, Free GPU slot:0/0.\n                     Currently running:\n                       * preproc.smooth\n270101-22:30:31,814 nipype.workflow INFO:\n\t [Node] Finished \"smooth\", elapsed time 10.301713s.\n270101-22:30:33,401 nipype.workflow INFO:\n\t [Job 2] Completed (preproc.smooth).\n270101-22:30:33,403 nipype.workflow INFO:\n\t [MultiProc] Running 0 tasks, and 1 jobs ready. Free memory (GB): 56.51/56.51, Free processors: 16/16, Free GPU slot:0/0.\n270101-22:30:33,511 nipype.workflow INFO:\n\t [Node] Setting-up \"preproc.sinker\" in \"/home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/sinker\".\n270101-22:30:33,519 nipype.workflow INFO:\n\t [Node] Executing \"sinker\" <nipype.interfaces.io.DataSink>\n270101-22:30:33,522 nipype.workflow INFO:\n\t [Node] Finished \"sinker\", elapsed time 0.001104s.\n270101-22:30:35,401 nipype.workflow INFO:\n\t [Job 3] Completed (preproc.sinker).\n270101-22:30:35,403 nipype.workflow INFO:\n\t [MultiProc] Running 0 tasks, and 0 jobs ready. Free memory (GB): 56.51/56.51, Free processors: 16/16, Free GPU slot:0/0.\n"
+   },
+   {
+    "data": {
+     "text/plain": [
+      "<networkx.classes.digraph.DiGraph at 0x74d6f8a69f40>"
+     ]
+    },
+    "execution_count": 35,
+    "metadata": {},
+    "output_type": "execute_result"
+   }
+  ]
+ },
+ {
+  "sha256": "12c06d2ee7fda3323db85343acf784eb83c6f5529d28f84ffdbd8aaa263c8be5",
+  "reason": "Running FSL MCFLIRT motion correction on a 4D fMRI run takes over 15 minutes on the browser's emulated CPU. Run this step in Neurodesk on a computer or in the cloud.",
+  "outputs": [
+   {
+    "name": "stdout",
+    "output_type": "stream",
+    "text": "270101-22:30:37,565 nipype.workflow INFO:\n\t Workflow preproc settings: ['check', 'execution', 'logging', 'monitoring']\n270101-22:30:37,569 nipype.workflow INFO:\n\t Running serially.\n270101-22:30:37,569 nipype.workflow INFO:\n\t [Node] Setting-up \"preproc.dg\" in \"/home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/dg\".\n270101-22:30:37,572 nipype.workflow INFO:\n\t [Node] Executing \"dg\" <nipype.interfaces.io.DataGrabber>\n270101-22:30:37,573 nipype.workflow INFO:\n\t [Node] Finished \"dg\", elapsed time 0.000248s.\n270101-22:30:37,575 nipype.workflow INFO:\n\t [Node] Setting-up \"preproc.mcflirt\" in \"/home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/mcflirt\".\n270101-22:30:37,577 nipype.workflow INFO:\n\t [Node] Cached \"preproc.mcflirt\" - collecting precomputed outputs\n270101-22:30:37,577 nipype.workflow INFO:\n\t [Node] \"preproc.mcflirt\" found cached.\n270101-22:30:37,578 nipype.workflow INFO:\n\t [Node] Setting-up \"preproc.smooth\" in \"/home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/smooth\".\n270101-22:30:37,579 nipype.workflow INFO:\n\t [Node] Cached \"preproc.smooth\" - collecting precomputed outputs\n270101-22:30:37,580 nipype.workflow INFO:\n\t [Node] \"preproc.smooth\" found cached.\n270101-22:30:37,580 nipype.workflow INFO:\n\t [Node] Setting-up \"preproc.sinker\" in \"/home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/sinker\".\n270101-22:30:37,582 nipype.workflow INFO:\n\t [Node] Outdated cache found for \"preproc.sinker\".\n270101-22:30:37,584 nipype.workflow INFO:\n\t [Node] Executing \"sinker\" <nipype.interfaces.io.DataSink>\n270101-22:30:37,585 nipype.interface INFO:\n\t sub: /home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/results/sub-01/sub-01_task-flanker_run-1_bold_mcf_smooth.nii.gz -> /home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/results/sub-01/sub-01_task-flanker_run-1_mcf_smooth.nii.gz\n270101-22:30:37,586 nipype.interface INFO:\n\t sub: /home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/results/sub-01/sub-01_task-flanker_run-1_bold_mcf.nii.gz -> /home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/results/sub-01/sub-01_task-flanker_run-1_mcf.nii.gz\n270101-22:30:37,586 nipype.interface INFO:\n\t sub: /home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/results/sub-01/sub-01_task-flanker_run-1_bold_mcf.nii.gz.par -> /home/jovyan/workspace/books/examples/workflows/output/working_dir/preproc/results/sub-01/sub-01_task-flanker_run-1_mcf.par\n270101-22:30:37,587 nipype.workflow INFO:\n\t [Node] Finished \"sinker\", elapsed time 0.001827s.\n"
+   },
+   {
+    "data": {
+     "text/plain": [
+      "<networkx.classes.digraph.DiGraph at 0x74d6f8a694f0>"
+     ]
+    },
+    "execution_count": 37,
+    "metadata": {},
+    "output_type": "execute_result"
+   }
+  ]
+ },
+ {
+  "sha256": "aadb159bd406b9408ac5d2ed9f89a97d3244c159b793be4b1f2ad6cb0c13b516",
+  "reason": "It lists output/working_dir/preproc/results, which the MCFLIRT workflow above makes outside the browser.",
+  "outputs": [
+   {
+    "name": "stdout",
+    "output_type": "stream",
+    "text": "\u001b[01;34moutput/working_dir/preproc/results\u001b[0m\n└── \u001b[01;34msub-01\u001b[0m\n    ├── \u001b[01;31msub-01_task-flanker_run-1_bold_mcf.nii.gz\u001b[0m\n    ├── \u001b[00msub-01_task-flanker_run-1_bold_mcf.nii.gz.par\u001b[0m\n    └── \u001b[01;31msub-01_task-flanker_run-1_bold_mcf_smooth.nii.gz\u001b[0m\n\n2 directories, 3 files\n"
+   }
+  ]
+ }
+]
